@@ -14,7 +14,7 @@ Full reference: [AGENTS.md](../../AGENTS.md).
 - Writes take `expected_version` and bump `trips.version` in the same transaction, with a `trip_events` row
 - Domain errors: `AppError(ErrorCode.X, message, status_code)`; never return ad hoc dicts
 - Async everywhere for I/O; `httpx.AsyncClient` with explicit timeouts
-- SQLAlchemy 2 typed models (`Mapped[...]`), `lazy="raise"` on relationships, explicit `selectinload`
+- One SQLAlchemy model per file under the module's `models/` package, re-exported from `models/__init__.py`. SQLAlchemy 2 typed models (`Mapped[...]`), `lazy="raise"` on relationships, explicit `selectinload`
 - `Decimal` for money end to end; Pydantic serializes amounts as strings with two decimals
 - Timestamps are timezone-aware (`timestamptz`, `datetime` with tzinfo); never naive datetimes
 - Settings via pydantic-settings; read once, inject via dependency
