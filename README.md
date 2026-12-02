@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** backend foundation and login are implemented; trips, search, bookings, documents, the mock, the assistant, and the frontend are not built yet.
+> **Status:** login and US-01 (create and return to a trip) are implemented end to end, backend and frontend. Sharing, search, itinerary, bookings, documents, the mock, and the assistant are not built yet.
 
 ## Documents
 
@@ -32,11 +32,12 @@ make check         # all quality checks and tests
 
 | Service | URL |
 |---|---|
+| Frontend (sign in with a demo user below) | http://localhost:5183 |
 | API (OpenAPI docs at `/docs`) | http://localhost:8020 |
 | Liveness / readiness | `/healthz` / `/readyz` |
 | PostgreSQL | `localhost:5442` |
 
-The `migrate` service applies migrations and seeds demo data before the API starts.
+The `migrate` service applies migrations and seeds demo data before the API starts. The frontend runs the Vite dev server and forwards `/api/*` to the API; change its host port with `FRONTEND_PORT`.
 
 ### Demo users
 

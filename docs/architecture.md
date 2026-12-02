@@ -108,23 +108,24 @@ Enforced with `import-linter` in `make check`:
 - **Minimal login.** Seeded test users (organizer, editor, viewer, outsider) with demo passwords. `POST /auth/login` (username + password) returns an opaque session token: random, stored hashed in `sessions` with an expiry, sent as `Authorization: Bearer`. `POST /auth/logout` revokes it. Passwords are hashed with a standard library (Argon2). No registration, email, password reset, or invitations; trip membership is managed by organizers among existing users.
 - `trip_members(trip_id, user_id, role)` with `viewer < editor < organizer`. Higher roles inherit lower ones.
 - **Participant** = any member of the trip, whatever the role. **Nonparticipant** = any authenticated user without a `trip_members` row for that trip, even if they belong to other trips.
-- A single dependency, `require_trip_role(trip_id, min_role)`, is used by REST routes, the SSE endpoint, document downloads, and every MCP tool.
-- Nonparticipants get **404**, not 403, so trip ids do not leak existence.
+- A single dependency, `require_trip_role(min_role)` in `app/trips/dependencies.py` (it reads the `trip_id` path parameter), is used by REST routes, the SSE endpoint, document downloads, and every MCP tool. Its role lookup is the plain query `trips.queries.get_member_role`, which MCP tools reuse without FastAPI.
+- Nonparticipants get **404**, not 403, so trip ids do not leak existence: an unknown trip and a trip the caller is not a member of produce the same `trip_not_found()` body from the same single query. A member below the required role gets **403** `FORBIDDEN` (members already know the trip exists).
+- Creating a trip (`POST /trips`) needs only a session; the creator becomes its `organizer` in the same transaction.
 - The assistant calls `/mcp` with the **acting user's** token; a trip id alone grants nothing.
 
 ## 6. Data model
 
-All money is `NUMERIC(12,2)` mapped to `Decimal`. All timestamps are `timestamptz`. UUID primary keys. Schema changes go through Alembic.
+All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app/core/money.py` (`MoneyNumeric` for columns, `MoneyAmount` for Pydantic, serialized as a two-decimal string; `Currency.USD`). All timestamps are `timestamptz`. UUID primary keys. Schema changes go through Alembic.
 
 | Table | Key columns | Notes |
 |---|---|---|
 | `users` | id, username (unique), display_name, password_hash | Seeded test users |
 | `sessions` | id, user_id, token_hash (unique), expires_at, revoked_at | Opaque login sessions |
-| `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version** | Aggregate root; `version` guards all trip and itinerary edits |
-| `trip_destinations` | trip_id, position, name | One or more |
+| `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version**, created_at | Aggregate root; `version` starts at 1 and guards all trip and itinerary edits. Check constraints: `ends_on >= starts_on`, travelers 1–20 (the provider's search bounds), budget ≥ 0 |
+| `trip_destinations` | trip_id, position, name | One or more, ordered by position; unique (trip_id, position) |
 | `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id) |
 | `itinerary_items` | id, trip_id, position, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed |
-| `trip_events` | id (bigserial), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations |
+| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. `trip_created` is written with the trip at version 1 |
 | `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
 | `jobs` | id, kind, payload, status, run_at, attempts, locked_until, last_error | Postgres-backed queue |
@@ -151,6 +152,12 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 - In one transaction: `UPDATE trips SET version = version + 1 WHERE id = :id AND version = :expected`; if zero rows → **409 `VERSION_CONFLICT`** with the current trip and the `trip_events` since the client's version ("Ana removed the hotel at v12").
 - The change, the version bump, and the `trip_events` row commit together. The client knows its change was saved only when it receives the new version.
 - Coarse granularity (one version per trip) is a deliberate simplification: more conflicts, but no partial merges that could break consistency. Resolution is "reload, review what changed, reapply".
+
+## 8a. Validation (US-01)
+
+- **Shape** lives in Pydantic request schemas (`extra="forbid"`, required fields, lengths, travelers 1–20, money with at most two decimals and 12 digits). **Business rules** live in services as module-level functions that every write reuses (for example `trips.service.check_date_range`). The database adds check constraints as a backstop, not as the source of truth.
+- Every failure is a 422 `VALIDATION_ERROR` with `details.fields[{field, message}]`, whichever layer raised it, and nothing is written. Write endpoints respond with the row as read back after commit, so a client only sees what was stored.
+- The frontend submits values as entered (`noValidate`) and shows the backend's messages next to each field; it does not duplicate the rules.
 
 ## 9. Search, freshness, and calculations (US-03, US-04, US-05)
 
@@ -298,7 +305,7 @@ The mock is built to be **correct and small**: its value is the failure scenario
 - **Logs** are structured JSON with `request_id` and `correlation_id`, propagated from request → job → provider call.
 - **Health:** `/healthz` (liveness); `/readyz` checks the database and that migrations are at head.
 - **Shutdown:** the API drains requests and closes SSE streams; the worker stops claiming jobs and finishes or abandons the current one (its lease expires).
-- **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data.
+- **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data. The frontend is the Vite dev server on host port 5183 (`FRONTEND_PORT`).
 - **Proposed deployment:** the same images on a container platform, managed Postgres, and object storage for documents (the storage module has a single local implementation today; S3 is the documented swap).
 
 ## 17a. Frontend
@@ -307,7 +314,9 @@ React + TypeScript (strict) + Vite, built as static files.
 
 - **Server state:** TanStack Query. Every trip view is a query; mutations send `expected_version` and invalidate the trip query on success or on 409.
 - **Status updates:** `@microsoft/fetch-event-source`, because the native `EventSource` cannot send the `Authorization` header (putting the token in the URL would leak it into logs). Each event invalidates the matching query; on (re)connect the trip query is refetched, so missed events never leave stale state.
-- **Routing:** React Router. **Tests:** Vitest + Testing Library. **Quality:** ESLint + Prettier.
+- **Routing:** React Router. **Tests:** Vitest + Testing Library, with `fetch` stubbed at the network boundary. **Quality:** ESLint (`typescript-eslint`) + Prettier. TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7, which the current Vite template generates.
+- **HTTP** lives only in `src/services/` (one `apiFetch` wrapper); the SPA calls `/api/*`, which the Vite dev server proxies to the API, so the backend needs no CORS. Queries never retry a 4xx (it would not change) and retry 5xx/network failures at most three times.
+- **Shared pieces:** money display (`src/lib/money.ts`, string-only, never a float), form error mapping (`src/lib/formErrors.ts`), the `Field` component, route paths (`src/routes.ts`), and constants (`src/constants.ts`).
 - **Identity:** a minimal login form (username + password); the session token is kept in memory and `sessionStorage`, and a 401 returns to the login form.
 - No component library or global state store; plain CSS is enough because visual polish is not evaluated.
 
@@ -332,6 +341,9 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - An `unknown` booking may remain unresolved while the provider is down; it is shown as such.
 - A mock fixture reset makes the provider forget bookings the application still records.
 - Destinations, categories, and travel rules are limited to the fixtures.
+- Trip dates in the past and duplicate destination names are accepted; the PRD does not restrict them.
+- Editing a trip (`expected_version`, 409 `VERSION_CONFLICT`) arrives with US-06; until then a saved trip cannot be changed. Memberships other than the creator's exist only through the seed until US-02.
+- The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
 
 ## 20. Decisions
