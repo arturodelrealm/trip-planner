@@ -1,0 +1,22 @@
+// Machine-readable values shared with the backend. Defined once; compare against these.
+
+export const ErrorCode = {
+  ValidationError: 'VALIDATION_ERROR',
+  NotAuthenticated: 'NOT_AUTHENTICATED',
+  InvalidCredentials: 'INVALID_CREDENTIALS',
+  Forbidden: 'FORBIDDEN',
+  NotFound: 'NOT_FOUND',
+  // Used when an error response has no body the backend wrote.
+  HttpError: 'HTTP_ERROR',
+} as const
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
+
+export const TripRole = {
+  Viewer: 'viewer',
+  Editor: 'editor',
+  Organizer: 'organizer',
+} as const
+export type TripRole = (typeof TripRole)[keyof typeof TripRole]
+
+/** sessionStorage key for the signed-in session (token and user). */
+export const SESSION_STORAGE_KEY = 'travel.session'

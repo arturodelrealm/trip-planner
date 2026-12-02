@@ -1,4 +1,4 @@
-# Remaining application services (worker, provider-mock, frontend) are added when each
+# Remaining application services (worker, provider-mock) are added when each
 # project is bootstrapped. Values below fall back to .env.example defaults.
 x-backend-env: &backend-env
   DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
@@ -31,6 +31,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Vite dev server for the SPA; /api/* is proxied to the API, so the browser needs no CORS.
+  frontend:
+    image: node:22-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173"]
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "${FRONTEND_PORT:-5183}:5173"
+    volumes:
+      - ./src/frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 120s
 
   db:
     image: postgres:17-alpine

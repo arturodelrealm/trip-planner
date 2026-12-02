@@ -153,8 +153,8 @@ Generate scaffolding with the CLI inside the `node-tools` container: `npm create
 - `src/constants.ts`: `ErrorCode`, `TripRole` `as const` objects.
 - `src/hooks/useAuth.ts` (+ context provider): token in memory and `sessionStorage`; 401 clears it and routes to `/login`.
 - `src/pages/LoginPage.tsx`; `src/App.tsx` with routes `/login` and a protected layout (header with user name and "Sign out"); minimal plain CSS.
-- `docker-compose.yml`: `frontend` service (`node:22-alpine`, mounts `src/frontend`, `node_modules` volume, `npm install && npm run dev -- --host 0.0.0.0`), port `${FRONTEND_PORT:-5173}:5173`, `API_PROXY_TARGET=http://api:8000`, healthcheck (`wget -qO- http://localhost:5173`) with a start period, `depends_on: api (healthy)`.
-- `.env.example`: `FRONTEND_PORT=5173`. Remove "frontend" from the compose header comment's not-yet-added list.
+- `docker-compose.yml`: `frontend` service (`node:22-alpine`, mounts `src/frontend`, `node_modules` volume, `npm install && npm run dev -- --host 0.0.0.0`), port `${FRONTEND_PORT:-5183}:5173`, `API_PROXY_TARGET=http://api:8000`, healthcheck (`wget -qO- http://localhost:5173`) with a start period, `depends_on: api (healthy)`.
+- `.env.example`: `FRONTEND_PORT=5183`. Remove "frontend" from the compose header comment's not-yet-added list.
 
 **Specifications:**
 - HTTP only in `services/`; pages render hook state.
@@ -165,7 +165,7 @@ Generate scaffolding with the CLI inside the `node-tools` container: `npm create
 1. Vitest: `api.test.ts` — error body parsed into `ApiError` with field map; 401 triggers `onUnauthorized`; bearer header sent when a token exists.
 2. Vitest: `LoginPage.test.tsx` — successful login stores the token and navigates to `/trips`; a 401 shows the error message and stays on the page.
 3. `./task.sh check` passes and its output shows the frontend steps running, not skipped.
-4. `docker compose up -d --build --wait` brings `frontend` to healthy; `http://localhost:5173` serves the app; `/api/healthz` is proxied to the API.
+4. `docker compose up -d --build --wait` brings `frontend` to healthy; `http://localhost:5183` serves the app; `/api/healthz` is proxied to the API.
 
 **Dependencies:** TASK-1.3 (API contract); can run in parallel with TASK-1.4.
 
@@ -193,6 +193,7 @@ Generate scaffolding with the CLI inside the `node-tools` container: `npm create
 1. `NewTripPage.test.tsx`: a 422 with `body.ends_on` and `body.destinations.0` errors shows both messages beside their fields and stays on the form; a 201 navigates to `/trips/{id}`.
 2. `TripsPage.test.tsx`: renders trips with role; empty state when the list is empty.
 3. `TripPage.test.tsx`: renders saved fields including `budget_amount` verbatim; 404 shows "Trip not found".
+3a. App-level 401: starting signed in, a 401 from `GET /trips` clears the stored session and shows the sign-in page (carried over from the TASK-1.5 evaluation).
 4. `./task.sh check` passes.
 
 **Dependencies:** TASK-1.5
