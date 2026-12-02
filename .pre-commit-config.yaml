@@ -1,0 +1,30 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^openAPI\.json$
+      - id: end-of-file-fixer
+        exclude: ^openAPI\.json$
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        files: ^(src/backend|src/provider_mock|evals)/
+        args: [--fix]
+      - id: ruff-format
+        files: ^(src/backend|src/provider_mock|evals)/
+
+  - repo: local
+    hooks:
+      - id: openapi-unchanged
+        name: openAPI.json is unchanged
+        entry: sha256sum -c scripts/openapi.sha256
+        language: system
+        files: ^(openAPI\.json|scripts/openapi\.sha256)$
+        pass_filenames: false
