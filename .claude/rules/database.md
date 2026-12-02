@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/backend/app/**/models.py"
+  - "src/backend/app/**/models/**"
   - "src/backend/alembic/**"
 ---
 # Database and migrations

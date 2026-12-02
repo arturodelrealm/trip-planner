@@ -10,7 +10,7 @@ BACKEND=src/backend
 MOCK=src/provider_mock
 MOCK_PORT=4010
 
-command -v uv >/dev/null || pip install -q uv
+command -v uv >/dev/null || pip install -q uv==0.12.7
 
 ready() { [[ -f "$1/pyproject.toml" ]]; }
 skip() { echo "$1 is not bootstrapped yet (no pyproject.toml); skipping $task."; }
@@ -32,6 +32,7 @@ python_projects() {
 slug() { echo "$1" | tr '[:upper:]' '[:lower:]' | tr ' ' '_' | tr -cd 'a-z0-9_'; }
 
 run_task() {
+  local task="$1"
   case "$1" in
     contract-unchanged)
       sha256sum -c scripts/openapi.sha256
@@ -46,7 +47,7 @@ run_task() {
       for p in $(python_projects); do uvp "$p" ruff check "$p"; done
       ;;
     typecheck)
-      for p in $(python_projects); do (cd "$p" && UV_PROJECT_ENVIRONMENT="/venvs/$(basename "$p")" uv run mypy .); done
+      for p in $(python_projects); do (cd "$p" && UV_PROJECT_ENVIRONMENT="/venvs/$(basename "$p")" uv run mypy); done
       ;;
     lint-imports)
       if ready "$BACKEND"; then (cd "$BACKEND" && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run lint-imports); else skip "$BACKEND"; fi

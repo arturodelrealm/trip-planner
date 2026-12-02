@@ -1,0 +1,129 @@
+from collections.abc import Mapping
+from enum import StrEnum
+from typing import Any
+
+import structlog
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.request_context import get_request_id
+
+logger = structlog.get_logger(__name__)
+
+
+class ErrorCode(StrEnum):
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    NOT_AUTHENTICATED = "NOT_AUTHENTICATED"
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+    NOT_FOUND = "NOT_FOUND"
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+    HTTP_ERROR = "HTTP_ERROR"
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+
+
+class AppError(Exception):
+    def __init__(
+        self,
+        code: ErrorCode,
+        message: str,
+        status_code: int,
+        *,
+        details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details
+        self.headers = headers
+
+
+class ErrorResponse(BaseModel):
+    code: ErrorCode
+    message: str
+    request_id: str
+    details: dict[str, Any] | None = None
+
+
+def _error_response(
+    request: Request,
+    *,
+    code: ErrorCode,
+    message: str,
+    status_code: int,
+    details: dict[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    body = ErrorResponse(
+        code=code, message=message, request_id=get_request_id(request), details=details
+    )
+    return JSONResponse(
+        body.model_dump(mode="json", exclude_none=True),
+        status_code=status_code,
+        headers=headers,
+    )
+
+
+async def _handle_app_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    return _error_response(
+        request,
+        code=exc.code,
+        message=exc.message,
+        status_code=exc.status_code,
+        details=exc.details,
+        headers=exc.headers,
+    )
+
+
+async def _handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    fields = [
+        {"field": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    return _error_response(
+        request,
+        code=ErrorCode.VALIDATION_ERROR,
+        message="The request is invalid; see details.fields.",
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        details={"fields": fields},
+    )
+
+
+_HTTP_STATUS_CODES = {
+    status.HTTP_404_NOT_FOUND: ErrorCode.NOT_FOUND,
+    status.HTTP_405_METHOD_NOT_ALLOWED: ErrorCode.METHOD_NOT_ALLOWED,
+}
+
+
+async def _handle_http_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    return _error_response(
+        request,
+        code=_HTTP_STATUS_CODES.get(exc.status_code, ErrorCode.HTTP_ERROR),
+        message=str(exc.detail),
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
+async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled_error", request_id=get_request_id(request))
+    return _error_response(
+        request,
+        code=ErrorCode.INTERNAL_ERROR,
+        message="Unexpected error. Quote the request id when reporting it.",
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, _handle_app_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(StarletteHTTPException, _handle_http_error)
+    app.add_exception_handler(Exception, _handle_unexpected_error)

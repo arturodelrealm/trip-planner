@@ -120,7 +120,7 @@ Rules:
 | `router.py` | Parse input (Pydantic), resolve dependencies (auth, session), call a service or query, map domain errors to HTTP. No business rules. |
 | `service.py` | Write use cases. One intention per function. Owns the transaction. |
 | `queries.py` | Read-only functions. Used by routers and MCP tools. |
-| `models.py` | SQLAlchemy models only. Relationships use `lazy="raise"`. |
+| `models/` | SQLAlchemy models only, one model per file (`models/user.py`); `models/__init__.py` re-exports them. Relationships use `lazy="raise"`. |
 | `schemas.py` | Pydantic request/response contracts. Not the same objects as models. |
 | `app/planning/` | Pure calculation functions. No I/O. |
 

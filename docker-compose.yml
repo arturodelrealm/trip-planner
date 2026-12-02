@@ -1,6 +1,37 @@
-# Application services (api, worker, provider-mock, frontend) are added when each
+# Remaining application services (worker, provider-mock, frontend) are added when each
 # project is bootstrapped. Values below fall back to .env.example defaults.
+x-backend-env: &backend-env
+  DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
+  SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
 services:
+  # One-shot: applies migrations and idempotent seed data before the API starts.
+  migrate:
+    build: ./src/backend
+    image: travel-backend:local
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./src/backend
+    image: travel-backend:local
+    restart: unless-stopped
+    environment: *backend-env
+    ports:
+      - "${API_PORT:-8020}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   db:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -9,7 +40,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-travel}
       POSTGRES_DB: ${POSTGRES_DB:-travel}
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      - "${POSTGRES_PORT:-5442}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/db-init.sql:/docker-entrypoint-initdb.d/db-init.sql:ro
