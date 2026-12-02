@@ -9,25 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ErrorCode
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
-from tests.conftest import FrozenClock, login_token
+from tests.conftest import FrozenClock, auth_headers, trip_payload
 
 pytestmark = pytest.mark.usefixtures("demo_users")
 
 
-def trip_payload(**overrides: Any) -> dict[str, Any]:
-    return {
-        "name": "Lisbon offsite",
-        "destinations": ["Lisbon", "Porto"],
-        "starts_on": "2030-06-10",
-        "ends_on": "2030-06-13",
-        "travelers": 3,
-        "budget_amount": "2500.00",
-    } | overrides
-
-
 @pytest.fixture
 async def organizer_headers(client: httpx.AsyncClient) -> dict[str, str]:
-    return {"Authorization": f"Bearer {await login_token(client, 'organizer', 'organizer-demo')}"}
+    return await auth_headers(client, "organizer")
 
 
 async def _row_counts(db_session: AsyncSession) -> dict[str, int]:

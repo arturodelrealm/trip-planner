@@ -27,6 +27,31 @@ class TripView:
     created_at: datetime
 
 
+async def get_member_role(
+    session: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID
+) -> TripRole | None:
+    """The user's role on the trip, or None for a nonparticipant or an unknown trip."""
+    role: TripRole | None = await session.scalar(
+        select(TripMember.role).where(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
+    )
+    return role
+
+
+async def list_trips(session: AsyncSession, user_id: uuid.UUID) -> list[TripView]:
+    """Trips the user is a member of, ordered by start date, then name."""
+    rows = (
+        await session.execute(
+            select(Trip, TripMember.role)
+            .join(TripMember, TripMember.trip_id == Trip.id)
+            .where(TripMember.user_id == user_id)
+            .order_by(Trip.starts_on, Trip.name, Trip.id)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    destinations = await _destinations(session, [trip.id for trip, _ in rows])
+    return [_view(trip, role, destinations[trip.id]) for trip, role in rows]
+
+
 async def get_trip(
     session: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID
 ) -> TripView | None:

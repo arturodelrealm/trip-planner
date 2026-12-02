@@ -1,10 +1,14 @@
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
 
 from app.auth.dependencies import CurrentUserDep
 from app.core.clock import ClockDep
 from app.core.db import SessionDep
 from app.core.errors import ErrorResponse
 from app.trips import queries, service
+from app.trips.constants import TripRole
+from app.trips.dependencies import TripAccess, require_trip_role, trip_not_found
 from app.trips.schemas import TripCreate, TripOut
 
 router = APIRouter(prefix="/trips", tags=["trips"])
@@ -22,4 +26,22 @@ async def create_trip(
     # Respond with what the database holds, so the client sees exactly what was saved.
     view = await queries.get_trip(session, trip_id, current_user.id)
     assert view is not None
+    return TripOut.model_validate(view)
+
+
+@router.get("", responses={401: {"model": ErrorResponse}})
+async def list_trips(current_user: CurrentUserDep, session: SessionDep) -> list[TripOut]:
+    return [
+        TripOut.model_validate(view) for view in await queries.list_trips(session, current_user.id)
+    ]
+
+
+@router.get("/{trip_id}", responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}})
+async def get_trip(
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.VIEWER))],
+    session: SessionDep,
+) -> TripOut:
+    view = await queries.get_trip(session, access.trip_id, access.user.id)
+    if view is None:
+        raise trip_not_found()
     return TripOut.model_validate(view)
