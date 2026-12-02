@@ -8,6 +8,7 @@ export const ErrorCode = {
   NotFound: 'NOT_FOUND',
   // Used when an error response has no body the backend wrote.
   HttpError: 'HTTP_ERROR',
+  InternalError: 'INTERNAL_ERROR',
 } as const
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
 
@@ -17,6 +18,11 @@ export const TripRole = {
   Organizer: 'organizer',
 } as const
 export type TripRole = (typeof TripRole)[keyof typeof TripRole]
+
+export const Currency = {
+  Usd: 'USD',
+} as const
+export type Currency = (typeof Currency)[keyof typeof Currency]
 
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'

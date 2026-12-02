@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ErrorCode, SESSION_STORAGE_KEY } from '../constants'
 import { Paths } from '../routes'
-import { mockFetch, renderApp, signedIn } from '../test/render'
+import { mockFetch, renderApp, requestTo, signedIn } from '../test/render'
 
 const user = { id: 'u1', username: 'organizer', display_name: 'Olivia Organizer' }
 
@@ -21,6 +21,7 @@ describe('LoginPage', () => {
         status: 200,
         body: { access_token: 'new-token', expires_at: '2030-06-01T12:00:00Z', user },
       },
+      { status: 200, body: [] },
       { status: 204 },
     )
     renderApp(Paths.login)
@@ -32,15 +33,18 @@ describe('LoginPage', () => {
     expect(JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY) ?? '{}')).toMatchObject({
       token: 'new-token',
     })
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+    expect(JSON.parse(String(requestTo(fetchMock, '/api/auth/login').body))).toEqual({
       username: 'organizer',
       password: 'organizer-demo',
     })
 
-    // The next request (signing out) must carry the token from this sign-in.
+    // Requests after sign-in must carry the token from this sign-in.
+    expect(new Headers(requestTo(fetchMock, '/api/trips').headers).get('Authorization')).toBe(
+      'Bearer new-token',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
-    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe(
+    expect(new Headers(requestTo(fetchMock, '/api/auth/logout').headers).get('Authorization')).toBe(
       'Bearer new-token',
     )
   })
@@ -68,15 +72,14 @@ describe('LoginPage', () => {
 
   it('signing out revokes the session and returns to the sign-in page', async () => {
     signedIn()
-    const fetchMock = mockFetch({ status: 204 })
+    const fetchMock = mockFetch({ status: 200, body: [] }, { status: 204 })
     renderApp(Paths.trips)
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/logout')
     // The session restored from sessionStorage authenticates requests.
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe(
+    expect(new Headers(requestTo(fetchMock, '/api/auth/logout').headers).get('Authorization')).toBe(
       'Bearer test-token',
     )
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
