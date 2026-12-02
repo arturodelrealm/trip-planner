@@ -42,14 +42,14 @@ The `migrate` service applies migrations and seeds demo data before the API star
 
 Local test identities created by the seed (`python -m app.seed`, idempotent). They are demo values, not secrets.
 
-| Username | Password | Intended role |
+| Username | Password | Role on the demo trip |
 |---|---|---|
 | `organizer` | `organizer-demo` | Organizer |
 | `editor` | `editor-demo` | Editor |
 | `viewer` | `viewer-demo` | Viewer |
-| `outsider` | `outsider-demo` | Nonparticipant |
+| `outsider` | `outsider-demo` | None (nonparticipant: gets 404) |
 
-Roles become effective once trips and memberships exist. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
+The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 2030-06-10 to 2030-06-13, 3 travelers, 3000.00 USD) with the memberships above. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
 
 ## Tests and evaluations
 
