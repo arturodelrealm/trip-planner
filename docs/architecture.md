@@ -332,6 +332,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - An `unknown` booking may remain unresolved while the provider is down; it is shown as such.
 - A mock fixture reset makes the provider forget bookings the application still records.
 - Destinations, categories, and travel rules are limited to the fixtures.
+- Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
 
 ## 20. Decisions
 

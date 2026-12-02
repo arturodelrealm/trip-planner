@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** architecture and development harness are in place; application code is not bootstrapped yet.
+> **Status:** backend foundation and login are implemented; trips, search, bookings, documents, the mock, the assistant, and the frontend are not built yet.
 
 ## Documents
 
@@ -29,6 +29,27 @@ make check         # all quality checks and tests
 ```
 
 `make help` lists every task.
+
+| Service | URL |
+|---|---|
+| API (OpenAPI docs at `/docs`) | http://localhost:8020 |
+| Liveness / readiness | `/healthz` / `/readyz` |
+| PostgreSQL | `localhost:5442` |
+
+The `migrate` service applies migrations and seeds demo data before the API starts.
+
+### Demo users
+
+Local test identities created by the seed (`python -m app.seed`, idempotent). They are demo values, not secrets.
+
+| Username | Password | Intended role |
+|---|---|---|
+| `organizer` | `organizer-demo` | Organizer |
+| `editor` | `editor-demo` | Editor |
+| `viewer` | `viewer-demo` | Viewer |
+| `outsider` | `outsider-demo` | Nonparticipant |
+
+Roles become effective once trips and memberships exist. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
 
 ## Tests and evaluations
 
