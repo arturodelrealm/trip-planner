@@ -3,9 +3,10 @@
 Less code is more. Simple code is the default, not a later cleanup.
 
 - Implement only what the current task requires
-- Do not add a class, wrapper, interface, or "utils" module for one call site
+- Do not add a class, wrapper, interface, or "utils" module for one call site. Exception: the extension points listed in AGENTS.md (external systems and interchangeable formats) always sit behind their interface
 - Prefer a function over a class when there is no state to manage
 - Do not duplicate a framework feature (FastAPI, SQLAlchemy, Pydantic, React) with a custom layer
+- Do not reinvent the wheel: use the framework or a mature library before writing infrastructure code
 - If two similar blocks exist, extract once — not before
 - Delete unused imports, dead branches, and commented-out code
 

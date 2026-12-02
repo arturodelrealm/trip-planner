@@ -6,8 +6,10 @@ paths:
 
 Visual polish is not evaluated; clear outcomes are.
 
-- TypeScript strict; avoid `any`
+- React + TypeScript strict + Vite; avoid `any`
 - Pages thin; logic in hooks; HTTP only in `services/`
+- Server state through TanStack Query; no hand-rolled caches or global stores for API data
+- SSE through `@microsoft/fetch-event-source` (sends the `Authorization` header); never put tokens in URLs
 - Display what the backend computes (totals, statuses, permissions); do not reimplement it
 - Always show freshness and the difference between estimate, expired, pending, unknown, confirmed, failed, and rejected
 - Show whether an edit was saved; on 409 show what changed and let the user reload and reapply

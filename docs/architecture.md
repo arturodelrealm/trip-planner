@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **draft** — open decisions are listed at the end.
+Status: **draft** — the decision log (§20) lists what is decided and what is still open.
 
 Related: [provider contract notes](provider-contract.md), [PRD](../prd.md), [candidate guide](../candidate-guide.md).
 
@@ -77,6 +77,26 @@ src/backend/app/
 
 Layering: `router → service → SQLAlchemy model`. No repository layer. Read-only functions live in `<module>/queries.py`; functions that write live in `<module>/service.py`. `planning/` holds the pure calculation code so it is unit-testable without a database.
 
+### Extension points
+
+External systems and interchangeable formats sit behind interfaces we own (`typing.Protocol`), with the implementation chosen from settings in one place and injected:
+
+| Interface | Methods (sketch) | Implementations now | Later, without touching callers |
+|---|---|---|---|
+| `TravelProvider` | `search`, `get_offer`, `create_booking`, `get_booking`, `get_booking_by_reference` | HTTP client for `openAPI.json` | Another provider or contract version |
+| `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
+| `DocumentRenderer` | `format`, `content_type`, `extension`, `render(snapshot) -> bytes` | HTML | PDF, Markdown |
+
+**Documents as a black box.** The rest of the system only builds a `DocumentSnapshot` (our dataclass: trip, itinerary, pricing lines, totals, booking statuses, trip version, snapshot time) and hands it to the configured `DocumentRenderer`, which returns bytes plus content type and extension. Storage, hashing, statuses, and downloads never look inside. Templates (Jinja2) live inside the HTML renderer. Changing format means adding a renderer and setting `DOCUMENT_FORMAT`; nothing else changes.
+
+**LLM as a black box.** The assistant owns the prompt, the MCP session, and the tool loop; `LLMClient` only turns messages and tool definitions into a reply, and maps the vendor's errors to our own (`LLMUnavailable`, `LLMRateLimited`, `LLMInvalidResponse`) instead of returning empty values. Vendor and model come from settings (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`). A likely first implementation is an OpenAI-compatible chat client with a configurable base URL, which covers several hosted and free options (for example the Hugging Face inference router or a local Ollama) with one implementation; the model must support tool calling.
+| `DocumentStorage` | `write_atomic`, `open`, `exists`, `delete`, `list` | Local filesystem | Object storage (S3) |
+| `Clock` | `now()` | System clock | Controllable clock in tests |
+
+Interfaces use our types; vendor SDK types and HTTP details stay inside the implementation. Every implementation passes the interface's contract tests. Only the implementations listed as "now" are built.
+
+### Boundary enforcement
+
 Enforced with `import-linter` in `make check`:
 
 - Nothing under `app/` imports `provider_mock`.
@@ -85,7 +105,7 @@ Enforced with `import-linter` in `make check`:
 
 ## 5. Identity and authorization
 
-- Test identities: seeded users (organizer, editor, viewer, outsider) with static bearer tokens from configuration. No login system.
+- **Minimal login.** Seeded test users (organizer, editor, viewer, outsider) with demo passwords. `POST /auth/login` (username + password) returns an opaque session token: random, stored hashed in `sessions` with an expiry, sent as `Authorization: Bearer`. `POST /auth/logout` revokes it. Passwords are hashed with a standard library (Argon2). No registration, email, password reset, or invitations; trip membership is managed by organizers among existing users.
 - `trip_members(trip_id, user_id, role)` with `viewer < editor < organizer`. Higher roles inherit lower ones.
 - **Participant** = any member of the trip, whatever the role. **Nonparticipant** = any authenticated user without a `trip_members` row for that trip, even if they belong to other trips.
 - A single dependency, `require_trip_role(trip_id, min_role)`, is used by REST routes, the SSE endpoint, document downloads, and every MCP tool.
@@ -98,11 +118,12 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`. All timestamps are `timestampt
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `users` | id, name, token_hash | Test identities |
+| `users` | id, username (unique), display_name, password_hash | Seeded test users |
+| `sessions` | id, user_id, token_hash (unique), expires_at, revoked_at | Opaque login sessions |
 | `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version** | Aggregate root; `version` guards all trip and itinerary edits |
 | `trip_destinations` | trip_id, position, name | One or more |
 | `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id) |
-| `itinerary_items` | id, trip_id, **status** (`proposed`/`planned`), position, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed |
+| `itinerary_items` | id, trip_id, position, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed |
 | `trip_events` | id (bigserial), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations |
 | `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
@@ -117,13 +138,12 @@ Search result  ──add──▶  Itinerary item  ──book──▶  Booking
 ```
 
 1. **Search result.** Ephemeral: compared and discarded freely; not stored as trip data (only in the short search cache). Any participant can search.
-2. **Itinerary item** (editor+). Stores the stable `offerId` and a **quote snapshot** (price, revision, `validUntil`, schedule, restrictions, `quoted_at`). Always shown as an estimate with its age, and as an expired estimate after `validUntil`.
-   - `proposed`: a candidate the group is comparing. Listed separately; excluded from planned totals and schedule checks.
-   - `planned`: the chosen option. Counted in totals, checked for conflicts, and **the only status that can be booked**.
+2. **Itinerary item** (editor+). Adding an option means selecting it for the plan (the PRD minimum): it counts in totals and conflict checks and can be booked. Stores the stable `offerId` and a **quote snapshot** (price, revision, `validUntil`, schedule, restrictions, `quoted_at`). Always shown as an estimate with its age, and as an expired estimate after `validUntil`.
    - **Refresh quote** calls `GET /offers/{offerId}`, replaces the snapshot, and bumps the trip version.
-3. **Booking.** Exists only after an editor requests it for a planned item and confirms the **current** terms (section 10).
+   - **Removal is blocked** while the item has a booking in `submitting`, `unknown`, `pending`, or `confirmed` (409 `ITEM_HAS_ACTIVE_BOOKING`). Cancellation is out of scope, so removing it would hide a booking that still exists at the provider. Items whose bookings are all `failed` or `rejected` can be removed; those booking rows remain as history.
+3. **Booking.** Exists only after an editor requests it for an itinerary item and confirms the **current** terms (section 10).
 
-Quotes last minutes; group decisions take longer. The design therefore never assumes an offer is unchanged — booking always re-checks live. Formal voting is out of scope (not in the PRD; voting would be a write by viewers).
+Quotes last minutes; group decisions take longer. The design therefore never assumes an offer is unchanged — booking always re-checks live. Candidate lists (`proposed` vs `planned`) and voting are possible extensions, not built: neither is required by the PRD.
 
 ## 8. Concurrent editing (US-06)
 
@@ -143,10 +163,10 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Calculations (`planning/`, pure functions)
 
-- **Pricing lines.** One line per planned item with a price basis: `confirmed` (the booking's accepted price), `pending`/`unknown` (accepted price, shown as not yet confirmed), `estimate` (last quote), `expired estimate` (quote past `validUntil`).
+- **Pricing lines.** One line per itinerary item with a price basis: `confirmed` (the booking's accepted price), `pending`/`unknown` (accepted price, shown as not yet confirmed), `estimate` (last quote), `expired estimate` (quote past `validUntil`).
 - **Totals.** Confirmed total, outstanding estimates, projected total, budget remaining. Offer prices are already totals for the party and the whole stay or segment; nothing is multiplied by nights or travelers.
 - **Rounding.** Provider amounts have exactly two decimals, so sums are exact. Derived values (for example per-traveler display) use `ROUND_HALF_UP` to cents and are display-only.
-- **Itinerary issues.** Overlapping intervals among planned items (compared as instants, using offsets), items outside the trip dates, party size mismatch, expired quotes, missing categories (for example nights without accommodation), budget exceeded. These simplified rules are listed in the README.
+- **Itinerary issues.** Overlapping intervals among itinerary items (compared as instants, using offsets), items outside the trip dates, party size mismatch, expired quotes, missing categories (for example nights without accommodation), budget exceeded. These simplified rules are listed in the README.
 
 ## 10. Bookings (US-07, US-08)
 
@@ -187,7 +207,7 @@ A new attempt after `rejected` or `failed` is a new intent with a new key and re
 
 ### Fidelity to a point in time
 
-- `POST /trips/{id}/documents` (editor+) snapshots the trip, planned itinerary, totals, and booking statuses at the current `trip_version`, in the same transaction that creates the `documents` row (`queued`) and its job. A repeated request for the same version returns the existing non-failed document.
+- `POST /trips/{id}/documents` (editor+) snapshots the trip, every itinerary item with its booking status and price basis, totals, and budget comparison at the current `trip_version`, in the same transaction that creates the `documents` row (`queued`) and its job. A repeated request for the same version returns the existing non-failed document.
 - The worker renders from the **snapshot**, never from live data. Later edits therefore cannot change an existing document; a newer state produces a **new** document with a new id.
 - The document states the trip version and the snapshot time. Booking statuses and prices are as of that moment (a booking pending at snapshot time stays "pending" in that document).
 - The document list marks a document **outdated** when `document.trip_version < trip.version` and offers generating a new one; older documents remain downloadable as history.
@@ -202,6 +222,7 @@ A new attempt after `rejected` or `failed` is a new intent with a new key and re
 
 ## 12. Jobs
 
+- Prefer an existing Postgres-backed queue library (for example procrastinate) if, at bootstrap, it supports enqueueing inside the application's transaction and lease-style recovery; otherwise a minimal table, as below.
 - `jobs` table claimed with `SELECT … FOR UPDATE SKIP LOCKED`, with a lease (`locked_until`). A crashed worker's job becomes claimable again when its lease expires.
 - Jobs are enqueued in the same transaction as the state change that requires them (transactional outbox): never a booking without its job, or a job without its booking.
 - Handlers are idempotent: booking handlers rely on the provider's idempotency key, document handlers on the atomic-rename protocol.
@@ -222,7 +243,7 @@ Official Python MCP SDK, streamable HTTP, at `/mcp` (internal), bearer-authentic
 | Tool | Returns |
 |---|---|
 | `list_trips` | Trips the user belongs to, with roles |
-| `get_trip` | Trip, itinerary (proposed and planned), booking statuses, version |
+| `get_trip` | Trip, itinerary, booking statuses, version |
 | `get_budget` | Pricing lines and totals (estimate vs confirmed) |
 | `get_itinerary_issues` | Conflicts, gaps, expired quotes |
 | `search_offers` | Same search service as the UI, including partial/failed state and freshness; destination, dates, and travelers come from the trip unless overridden |
@@ -243,7 +264,7 @@ Rules in the system prompt: every price, availability, or booking claim must com
 
 Limits: maximum tool calls per turn and a total timeout; on exhaustion the assistant answers with what it has and says so. Conversations are not persisted.
 
-Configuration: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` from the environment (never committed). Without a key the application still starts; the assistant reports "not configured", while MCP tools and deterministic evaluations still work. A local model (for example via Ollama) can be configured as a free alternative, with weaker tool use.
+Configuration: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY` from the environment (never committed); the vendor is swappable through `LLMClient` (§4). Without a configured provider the application still starts; the assistant reports "not configured", while MCP tools and deterministic evaluations still work. The MCP server is ours and does not depend on the LLM vendor.
 
 Every turn logs, under one `correlation_id`: the message, each tool call with arguments and duration, provider `requestId`s, and token usage.
 
@@ -280,6 +301,18 @@ The mock is built to be **correct and small**: its value is the failure scenario
 - **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data.
 - **Proposed deployment:** the same images on a container platform, managed Postgres, and object storage for documents (the storage module has a single local implementation today; S3 is the documented swap).
 
+## 17a. Frontend
+
+React + TypeScript (strict) + Vite, built as static files.
+
+- **Server state:** TanStack Query. Every trip view is a query; mutations send `expected_version` and invalidate the trip query on success or on 409.
+- **Status updates:** `@microsoft/fetch-event-source`, because the native `EventSource` cannot send the `Authorization` header (putting the token in the URL would leak it into logs). Each event invalidates the matching query; on (re)connect the trip query is refetched, so missed events never leave stale state.
+- **Routing:** React Router. **Tests:** Vitest + Testing Library. **Quality:** ESLint + Prettier.
+- **Identity:** a minimal login form (username + password); the session token is kept in memory and `sessionStorage`, and a 401 returns to the login form.
+- No component library or global state store; plain CSS is enough because visual polish is not evaluated.
+
+Alternative considered: server-rendered templates with HTMX (less JavaScript, one language). Rejected because the conflict-resolution, booking-review, and live-status flows are interactive enough that a client-side state model is simpler to get right.
+
 ## 18. Alternatives considered
 
 | Choice | Alternative | Why not (for this scope) |
@@ -289,7 +322,8 @@ The mock is built to be **correct and small**: its value is the failure scenario
 | Optimistic trip version | Row locks / per-field merge / CRDT | Pessimistic locks do not fit long user edits; merging adds risk with no requirement for live co-editing |
 | Monolith + worker | Microservices | No requirement is better served; more failure modes |
 | Assistant via MCP over HTTP | In-process function calls | US-12 requires discovery through MCP; HTTP keeps the boundary real and authenticated |
-| `proposed`/`planned` items | Voting | Not required; voting is a write by viewers and adds untested surface |
+| Adding an item = selecting it | `proposed`/`planned` statuses, voting | Not required by the PRD; more states and permission questions (voting is a write by viewers) |
+| Opaque session tokens in the database | JWT | Revocable on logout without extra machinery; no signing keys to manage |
 
 ## 19. Known limitations
 
@@ -299,12 +333,12 @@ The mock is built to be **correct and small**: its value is the failure scenario
 - A mock fixture reset makes the provider forget bookings the application still records.
 - Destinations, categories, and travel rules are limited to the fixtures.
 
-## 20. Open decisions
+## 20. Decisions
 
-Current defaults in **bold**; confirm before bootstrapping.
-
-1. **Frontend stack:** **React + Vite + TypeScript**, or server-rendered templates with HTMX.
-2. **Document format:** **self-contained HTML**, or PDF (WeasyPrint in Docker).
-3. **LLM provider and model** for the assistant, and the cost budget for model-backed evaluations.
-4. **Test identities:** **static tokens with a user switcher in the UI**, or a minimal login form.
-5. **Itinerary item statuses:** **`proposed`/`planned`**, or the PRD minimum (adding = planned).
+| # | Topic | Status |
+|---|---|---|
+| 1 | Frontend stack | **Decided:** React + TypeScript + Vite (§17a) |
+| 2 | Document format | **Decided:** self-contained HTML behind `DocumentRenderer`; other formats are new renderers (§4) |
+| 3 | LLM vendor and model | **Open** until the assistant is built; vendor swappable behind `LLMClient` (§4). Also open: cost budget for model-backed evaluations |
+| 4 | Identities | **Decided:** minimal login form with seeded users and opaque sessions; no email or registration (§5) |
+| 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |

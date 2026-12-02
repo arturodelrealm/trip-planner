@@ -25,7 +25,7 @@ Claude rules in [`.claude/rules/`](.claude/rules/) supplement this file. APGE sk
 | Provider client | `httpx.AsyncClient`, models generated from `openAPI.json` |
 | Provider mock | Separate FastAPI service, SQLite, YAML fixtures |
 | MCP | Official Python MCP SDK, streamable HTTP, read-only tools |
-| Frontend | React + TypeScript + Vite (pending confirmation, see architecture §20) |
+| Frontend | React + TypeScript + Vite, TanStack Query (server state), React Router, `@microsoft/fetch-event-source` (SSE with auth header), Vitest + Testing Library, ESLint + Prettier |
 | Quality | Ruff (lint + format), mypy, import-linter, pytest, Schemathesis |
 | Dependencies | uv (`pyproject.toml` + `uv.lock` per Python project) |
 
@@ -82,6 +82,37 @@ Breaking any of these is a failed task, whatever else works. Details in [`.claud
 
 ---
 
+## Do not reinvent the wheel
+
+Before writing infrastructure code, use what the framework or a mature, maintained library already does: FastAPI dependencies, pydantic-settings, SQLAlchemy, Alembic, httpx, the official MCP and LLM SDKs, a template engine, an established retry or logging library. Write custom code only for the domain itself or when no library fits the guarantee we need, and say why in the change summary.
+
+A new dependency must be widely used, actively maintained, and justify its weight; record it in `pyproject.toml` / `package.json`, never vendor it.
+
+---
+
+## Extension points: one interface, swappable implementations
+
+Anything that talks to an external system, or that has more than one plausible format or backend, sits behind an interface we own, so an implementation can be swapped by configuration without touching callers.
+
+| Extension point | Interface (owned by) | Implementations |
+|---|---|---|
+| Travel provider | `TravelProvider` (`app.provider`) | HTTP client for `openAPI.json`; fakes in unit tests |
+| LLM | `LLMClient` (`app.assistant`) | Scripted fake for deterministic evals; real vendor chosen later, selected by `LLM_PROVIDER` |
+| Document format | `DocumentRenderer` (`app.documents`) | HTML; other formats are new renderers selected by `DOCUMENT_FORMAT` |
+| Document storage | `DocumentStorage` (`app.documents`) | Local filesystem; object storage can be added |
+| Clock | `Clock` (`app.core`) | System clock; controllable clock in tests |
+
+Rules:
+
+- The interface is a `typing.Protocol` shaped by **our** needs, using our types. Vendor SDK types, HTTP details, and file paths never leak past the implementation.
+- Implementations are chosen in one place from settings (for example `DOCUMENT_FORMAT=html`, `LLM_PROVIDER=…`) and injected through FastAPI dependencies or the worker's setup. Callers never instantiate a concrete implementation or branch on its type.
+- Every implementation passes the same contract tests for its interface.
+- Build only the implementations the requirements need now, plus test fakes. The interface makes adding the next one cheap; it is not a reason to build it early.
+- Implementations are black boxes: callers pass our input type (for example a `DocumentSnapshot`) and get our output type back. Vendor errors are mapped to our own exceptions, never swallowed into `None` or empty results.
+- Internal domain code does **not** get interfaces "just in case". This rule covers external systems and interchangeable formats only; everywhere else the simplicity rules apply.
+
+---
+
 ## Backend conventions
 
 | Layer | Responsibility |
@@ -117,7 +148,7 @@ Breaking any of these is a failed task, whatever else works. Details in [`.claud
 
 ## Language
 
-All code, identifiers, comments, commit messages, docs, and UI copy are in **English**.
+All code, identifiers, comments, commit messages, docs, UI copy, and APGE plans and reports are in **English**, even when the operator writes in another language. Reply in the operator's language in chat. Details: [`.claude/rules/language.md`](.claude/rules/language.md).
 
 ---
 

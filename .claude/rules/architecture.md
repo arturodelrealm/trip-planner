@@ -12,4 +12,5 @@ router (Pydantic schemas)  →  service (writes) / queries (reads)  →  SQLAlch
 - Two shapes only when needed: Pydantic schemas ≠ SQLAlchemy models (always). Add a dataclass only at a real boundary (provider payloads, document snapshots).
 - Only `app.provider` talks HTTP to the provider. Only `app.jobs` claims jobs. Only `app.mcp` defines MCP tools, and it imports queries only.
 - Background work = a row in `jobs` written in the same transaction as the state change. No in-process fire-and-forget.
+- External systems and interchangeable formats (provider, LLM, document renderer, document storage, clock) are `Protocol` interfaces with implementations selected from settings in one place and injected. Callers depend on the interface only; vendor types never leak. See "Extension points" in AGENTS.md.
 - Module boundaries are enforced by import-linter (`make lint-imports`); fix the design, not the contract, when it fails.

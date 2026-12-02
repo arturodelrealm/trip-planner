@@ -42,6 +42,7 @@ services:
       PROVIDER_TOKEN: ${PROVIDER_TOKEN:-travel-demo-token}
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
 
   node-tools:

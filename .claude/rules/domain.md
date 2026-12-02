@@ -2,6 +2,11 @@
 
 Source of truth: [prd.md](../../prd.md), [openAPI.json](../../openAPI.json), [docs/architecture.md](../../docs/architecture.md). These are the guarantees reviewers will try to break.
 
+## Identity
+
+- Minimal login: seeded users, Argon2 password hashes, opaque session tokens stored hashed with expiry, revocable on logout
+- No registration, email, password reset, or invitations
+
 ## Trips and permissions
 
 - Roles: `viewer < editor < organizer`; higher roles inherit lower ones. Participant = any member; nonparticipant = no membership row
@@ -19,7 +24,7 @@ Source of truth: [prd.md](../../prd.md), [openAPI.json](../../openAPI.json), [do
 - Offer prices are totals for the party and the whole option; never multiply by nights or travelers
 - `Decimal` only; sums of provider amounts are exact; derived display values round `ROUND_HALF_UP` to cents
 - Totals distinguish confirmed, pending/unknown, estimate, and expired estimate
-- Only `planned` items count in totals and conflict checks, and only they can be booked
+- Adding an itinerary item selects it: it counts in totals and conflict checks and can be booked
 
 ## Bookings
 
@@ -31,9 +36,11 @@ Source of truth: [prd.md](../../prd.md), [openAPI.json](../../openAPI.json), [do
 - `unknown` never becomes `failed` or `confirmed` without provider evidence
 - A changed price or revision requires the user's explicit acceptance before booking
 - Booking rows are never deleted; accepted snapshots are immutable
+- An itinerary item cannot be removed while it has a `submitting`, `unknown`, `pending`, or `confirmed` booking (409 `ITEM_HAS_ACTIVE_BOOKING`)
 
 ## Documents
 
+- The snapshot covers every itinerary item (booked or not) with its booking status and price basis, plus totals against the budget
 - Rendered from a snapshot stored with the document row at a given `trip_version`; later edits never change an existing document
 - `ready` only after temp write → fsync → atomic rename → sha256 recorded, in that order
 - Downloads verify the file and hash; mismatches mark the document `failed` and it can be regenerated from the snapshot

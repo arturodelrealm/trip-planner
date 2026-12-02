@@ -26,4 +26,5 @@ The guide asks for evidence that guarantees hold — checks that detect real fai
 - Concurrency tests issue truly parallel requests (`asyncio.gather` over separate sessions/connections), not sequential calls
 - Control time through the mock's clock control and an injectable application clock; never `sleep` to wait for expiry
 - Failure scenarios come from mock fixtures or `/_control/*` in test setup only
+- Each extension-point interface has one contract test suite, parametrized over every implementation (including test fakes)
 - Name test modules after the behavior (`test_booking_reconciliation.py`); each test name states the guarantee it proves
