@@ -70,7 +70,7 @@ include_external_packages = true
 name = "app.core does not import feature modules"
 type = "forbidden"
 source_modules = ["app.core"]
-forbidden_modules = ["app.auth"]
+forbidden_modules = ["app.auth", "app.trips"]
 
 # The provider is reached only over HTTP; the mock is never imported.
 [[tool.importlinter.contracts]]
