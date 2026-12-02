@@ -24,6 +24,9 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
+VALIDATION_MESSAGE = "The request is invalid; see details.fields."
+
+
 class AppError(Exception):
     def __init__(
         self,
@@ -89,7 +92,7 @@ async def _handle_validation_error(request: Request, exc: Exception) -> JSONResp
     return _error_response(
         request,
         code=ErrorCode.VALIDATION_ERROR,
-        message="The request is invalid; see details.fields.",
+        message=VALIDATION_MESSAGE,
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         details={"fields": fields},
     )

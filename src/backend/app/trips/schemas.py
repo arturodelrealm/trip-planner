@@ -1,0 +1,38 @@
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.core.money import Currency, MoneyAmount
+from app.trips.constants import MAX_TRAVELERS, MIN_TRAVELERS, TripRole
+
+# Destination bounds match the provider's SearchRequest.destination.
+_Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TripCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: _Name
+    destinations: list[_Name] = Field(min_length=1, max_length=20)
+    starts_on: date
+    ends_on: date
+    travelers: int = Field(ge=MIN_TRAVELERS, le=MAX_TRAVELERS)
+    budget_amount: Annotated[MoneyAmount, Field(ge=0)]
+
+
+class TripOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    destinations: list[str]
+    starts_on: date
+    ends_on: date
+    travelers: int
+    budget_amount: MoneyAmount
+    currency: Currency = Currency.USD
+    version: int
+    role: TripRole
+    created_at: datetime

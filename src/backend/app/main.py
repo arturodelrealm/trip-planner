@@ -10,6 +10,7 @@ from app.core.errors import register_exception_handlers
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.request_context import request_context_middleware
+from app.trips.router import router as trips_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,4 +32,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
     app.include_router(auth_router)
+    app.include_router(trips_router)
     return app

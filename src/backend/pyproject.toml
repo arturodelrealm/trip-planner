@@ -72,6 +72,13 @@ type = "forbidden"
 source_modules = ["app.core"]
 forbidden_modules = ["app.auth", "app.trips"]
 
+# Queries stay read-only so MCP tools can reuse them safely.
+[[tool.importlinter.contracts]]
+name = "trips queries do not import trips service"
+type = "forbidden"
+source_modules = ["app.trips.queries"]
+forbidden_modules = ["app.trips.service"]
+
 # The provider is reached only over HTTP; the mock is never imported.
 [[tool.importlinter.contracts]]
 name = "app does not import the provider mock"
