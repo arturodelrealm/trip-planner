@@ -38,7 +38,37 @@ make check         # all quality checks and tests
 | PostgreSQL | `localhost:5442` |
 | Provider mock (contract under `/v1`, Swagger at `/docs`) | http://localhost:4010 |
 
-The `migrate` service applies migrations and seeds demo data before the API starts. The frontend runs the Vite dev server and forwards `/api/*` to the API; change its host port with `FRONTEND_PORT`.
+The `migrate` service applies migrations and seeds demo data before the API and the worker start. The frontend runs the Vite dev server and forwards `/api/*` to the API; change its host port with `FRONTEND_PORT`.
+
+### Background worker
+
+The `worker` service runs persisted jobs from the `jobs` table. It uses the API image with a different command (`python -m app.jobs.worker`), runs one job at a time, and polls once a second when idle. No production job kind exists yet (booking and document handlers arrive with their stories), so today it starts, polls, and stays idle. Guarantees and limits: [architecture §12](docs/architecture.md#12-jobs) and [§19](docs/architecture.md#19-known-limitations).
+
+```bash
+docker compose up -d worker            # also started by `make up`
+docker compose logs -f worker          # JSON lines: worker_started, job_started, job_succeeded, job_retry_scheduled, job_failed, job_lease_lost, worker_crashed
+docker compose stop worker             # SIGTERM: stops claiming, finishes the current job, logs worker_stopped
+```
+
+Every log line of a job run carries `job_id`, `job_kind`, `attempt`, and the `correlation_id` of the request that enqueued it (the same value as that request's `request_id` and `X-Request-ID` header), so a job can be traced back to its request. To inspect the queue in the local database:
+
+```bash
+docker compose exec db psql -U travel -d travel -c \
+  "SELECT id, kind, status, attempts, run_at, locked_until, last_error, correlation_id FROM jobs ORDER BY created_at DESC LIMIT 20;"
+```
+
+`queued` jobs wait for `run_at`; `running` jobs are held by a worker until `locked_until`, and are rerun by another claim if that passes; `succeeded` and `failed` are final, and rows are kept. A job that keeps failing is retried with backoff and ends `failed` with its `last_error`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `WORKER_POLL_INTERVAL_SECONDS` | `1.0` | Idle wait between claims |
+| `JOB_LEASE_SECONDS` | `300` | How long a claimed job stays with its worker before another may rerun it |
+| `JOB_HANDLER_TIMEOUT_SECONDS` | `240` | Limit for one handler run; must be below the lease, or the worker refuses to start |
+| `JOB_MAX_ATTEMPTS` | `5` | Runs per job before it is `failed`, unless its kind sets its own limit |
+| `JOB_BACKOFF_BASE_SECONDS` | `2` | First retry delay (doubled per attempt, with jitter between half and all of it) |
+| `JOB_BACKOFF_MAX_SECONDS` | `300` | Cap on the retry delay |
+
+Set them in `.env`; compose passes them to the API and worker containers.
 
 ### Demo users
 

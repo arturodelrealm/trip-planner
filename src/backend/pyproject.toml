@@ -70,7 +70,14 @@ include_external_packages = true
 name = "app.core does not import feature modules"
 type = "forbidden"
 source_modules = ["app.core"]
-forbidden_modules = ["app.auth", "app.trips"]
+forbidden_modules = ["app.auth", "app.jobs", "app.trips"]
+
+# Only the worker process builds the registry and runs jobs; features only enqueue.
+[[tool.importlinter.contracts]]
+name = "feature modules do not import the job worker or registry"
+type = "forbidden"
+source_modules = ["app.all_models", "app.auth", "app.main", "app.seed", "app.trips"]
+forbidden_modules = ["app.jobs.worker", "app.jobs.registry"]
 
 # Queries stay read-only so MCP tools can reuse them safely.
 [[tool.importlinter.contracts]]
