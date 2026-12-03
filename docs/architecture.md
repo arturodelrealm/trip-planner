@@ -57,6 +57,8 @@ Three different concerns, three different mechanisms:
 
 Async is an I/O choice, not a correctness guarantee. SQLAlchemy relationships use `lazy="raise"`; loading is explicit (`selectinload`), which also avoids hidden queries.
 
+The worker runs **one job at a time**. When idle it polls the `jobs` table every `WORKER_POLL_INTERVAL_SECONDS` (1 s); after a job it claims the next one at once. More throughput means more `worker` replicas, which `SKIP LOCKED` makes safe. A run is three short transactions (§12): the claim (committed at once, so no row lock is held while the handler works), the handler's writes together with the job's completion, and, on failure, the retry or terminal-failure bookkeeping.
+
 ## 4. Backend modules
 
 ```
@@ -69,13 +71,25 @@ src/backend/app/
   search/      search orchestration, short-lived result cache, freshness metadata
   bookings/    booking intents, state machine, submission/reconciliation handlers
   documents/   snapshot, rendering, storage, sweep
-  jobs/        job table, claim/lease loop, retry policy
+  jobs/        job table, claim/lease loop, retry policy (see below)
   events/      trip event log, SSE endpoint
   mcp/         read-only MCP tools (call read queries only)
   assistant/   LLM loop that consumes /mcp as a client
 ```
 
 Layering: `router → service → SQLAlchemy model`. No repository layer. Read-only functions live in `<module>/queries.py`; functions that write live in `<module>/service.py`. `planning/` holds the pure calculation code so it is unit-testable without a database.
+
+`jobs/` contents:
+
+| File | Holds |
+|---|---|
+| `constants.py` | `JobStatus` (`queued`, `running`, `succeeded`, `failed`) and `JobKind` (production kinds; each arrives with its handler, none yet) |
+| `models/job.py` | The `Job` model |
+| `service.py` | `enqueue_job` and the handler-facing types: `ClaimedJob`, `Handler`, `Registration` |
+| `registry.py` | `build_registry(settings)`: the one place that maps each kind to its handler (empty today) |
+| `worker.py` | Claim, fenced completion and failure, backoff, the loop (`run_worker`) and the process entrypoint (`python -m app.jobs.worker`) |
+
+Feature modules import only `app.jobs.service` and `app.jobs.constants`: they enqueue and write handlers, while the worker process alone builds the registry and runs jobs.
 
 ### Extension points
 
@@ -105,6 +119,8 @@ Enforced with `import-linter` in `make check`:
 - Only `app.provider` performs HTTP calls to the provider: no other module imports `httpx`, `app.provider.contract`, or `app.provider.http` directly (callers reach the implementation only through the factory).
 - `app.core` imports no feature module, `app.provider` and `app.search` included.
 - `app.mcp` may import `*.queries`, never `*.service`.
+- `app.core` imports no feature module (including `app.jobs`).
+- Feature modules do not import `app.jobs.worker` or `app.jobs.registry`. The contract names its source packages, so a new feature package must be added to it.
 
 ## 5. Identity and authorization
 
@@ -163,7 +179,7 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app
 | `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed` |
 | `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
-| `jobs` | id, kind, payload, status, run_at, attempts, locked_until, last_error | Postgres-backed queue |
+| `jobs` | id, kind, payload (jsonb, default `{}`), status, attempts (default 0), run_at, locked_until, last_error, correlation_id, created_at, updated_at, finished_at | Postgres-backed queue (§12). `status` has a check constraint; `kind` is a plain `varchar(64)` without one, so a worker that meets a kind it has no handler for (for example during a rolling deploy) records the job as `failed` instead of the insert being rejected, and a new kind needs no migration. Payloads hold ids only. Index `(status, run_at)` serves the claim. No foreign keys: payloads point into other modules and the queue stays generic. Rows are kept after they finish |
 | `search_cache` | request_hash, response (jsonb), searched_at, expires_at | Short TTL; never used for booking |
 
 ## 7. Option lifecycle
@@ -267,11 +283,32 @@ A new attempt after `rejected` or `failed` is a new intent with a new key and re
 
 ## 12. Jobs
 
-- Prefer an existing Postgres-backed queue library (for example procrastinate) if, at bootstrap, it supports enqueueing inside the application's transaction and lease-style recovery; otherwise a minimal table, as below.
-- `jobs` table claimed with `SELECT … FOR UPDATE SKIP LOCKED`, with a lease (`locked_until`). A crashed worker's job becomes claimable again when its lease expires.
-- Jobs are enqueued in the same transaction as the state change that requires them (transactional outbox): never a booking without its job, or a job without its booking.
-- Handlers are idempotent: booking handlers rely on the provider's idempotency key, document handlers on the atomic-rename protocol.
-- Exponential backoff with jitter; a maximum number of attempts per kind.
+**A minimal table of our own, not a queue library.** We need enqueueing inside the caller's SQLAlchemy `AsyncSession` transaction on asyncpg. procrastinate (3.12) is the closest library, but its core depends on psycopg 3, with optional connectors for aiopg, psycopg2 and a synchronous SQLAlchemy setup, and none for asyncpg. Enqueueing atomically with our state change would therefore need a second driver and a second connection. The whole module is about 400 lines and gives exactly the guarantees documented below.
+
+**Enqueue (transactional outbox).** `enqueue_job(session, kind, payload, *, clock, run_at=None, correlation_id=None)` adds a `queued` row to the caller's session and flushes; it never commits. The job commits or rolls back with the state change that needs it: never a booking without its job, or a job without its booking. The row stores the current `correlation_id` (§17).
+
+**Claim.** One statement in its own transaction, committed at once:
+`UPDATE jobs SET status = running, locked_until = now + lease, attempts = attempts + 1 WHERE id = (SELECT id … WHERE (status = queued AND run_at <= now) OR (status = running AND locked_until < now) ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING …`.
+Concurrent workers skip each other's rows instead of waiting, and no lock is held while the handler runs. The lease (`JOB_LEASE_SECONDS`, 300 s) is fixed, with no heartbeat: a crashed worker's job becomes claimable again once `locked_until` passes. `now` comes from the app `Clock`, not SQL `now()`, so tests control time.
+
+**Attempts are counted at claim.** A job that kills the worker on every run still uses up its attempts: when a claim returns an attempt above the kind's maximum, the job is marked `failed` ("attempts exhausted") without running.
+
+**Fenced completion, atomic with the handler's writes.** The handler gets a session and a `ClaimedJob` (`id`, `kind`, `payload`, `attempt`, `correlation_id`), writes, and does not commit. In the same transaction the worker runs `UPDATE jobs SET status = succeeded … WHERE id = :id AND status = running AND attempts = :claimed_attempt`. If a row comes back, the handler's writes and the completion commit together; if not, the lease was lost to another claim, everything rolls back, and `job_lease_lost` is logged. The claimed `attempts` value is the fencing token, so a stale run can never complete, fail, or reschedule a job a newer claim owns.
+
+**Idempotency.** Database effects land with the completion or not at all. External effects (a provider call, a file write) can happen and then be followed by a crash or a lost lease, so handlers must be idempotent: booking handlers through the provider's idempotency key, document handlers through the atomic-rename protocol. Handlers load what they need, call out, then write, which keeps transactions short; a follow-up job is enqueued with `enqueue_job` in the handler's session so it commits with the completion.
+
+**Failures and retries.**
+
+- Each handler runs under `asyncio.timeout(JOB_HANDLER_TIMEOUT_SECONDS)` (240 s), which settings validation keeps strictly below the lease, so a healthy worker never runs past its lease. A timeout is a failed attempt like any exception.
+- On an exception the handler's writes roll back, and a fresh, equally fenced transaction records `last_error` (`Type: message`, at most 2000 characters).
+- While `attempt < max_attempts` the job returns to `queued` with `run_at = now + backoff`. Backoff uses equal jitter: `min(JOB_BACKOFF_MAX_SECONDS, JOB_BACKOFF_BASE_SECONDS × 2^(attempt−1)) × uniform(0.5, 1.0)` (base 2 s, cap 300 s). It is a one-line function rather than tenacity or backoff, because those sleep in-process between calls, while we need a persisted next run time computed from the stored attempt count and the injected `Clock`.
+- `max_attempts` is set per kind in its `Registration`, defaulting to `JOB_MAX_ATTEMPTS` (5). After the last attempt the job is terminally `failed`, keeping `last_error` and `finished_at`. A `failed` job is never claimed again.
+- A kind with no registered handler is `failed` at once (`unknown job kind: …`), never skipped or retried.
+- Cancellation (a hard stop) is not a failure: the job stays `running` and is rerun after its lease.
+
+**A job's `failed` status is internal.** It means the queue gave up, not that the business operation failed. It is never mapped to a domain outcome: a booking whose handler gives up stays `unknown` until the provider says otherwise.
+
+**Registry.** `build_registry(settings)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). It is empty until the booking and document handlers arrive, so today the worker polls and has nothing to run; any row in `jobs` would end `failed` as an unknown kind.
 
 ## 13. Status updates (SSE)
 
@@ -346,9 +383,12 @@ The mock is built to be **correct and small**: its value is the failure scenario
 ## 17. Operations
 
 - **Config** through environment variables (pydantic-settings) with a committed `.env.example`.
-- **Logs** are structured JSON with `request_id` and `correlation_id`, propagated from request → job → provider call.
+- **Logs** are structured JSON (structlog). Every request log line carries `request_id` and `correlation_id`.
+  - `request_id` reuses a well-formed incoming `X-Request-ID` or is generated, and is returned in the response header.
+  - `correlation_id` equals the request's `request_id`. It is what survives the hop into background work: `enqueue_job` stores it on the job row, and the worker restores it for the run, so every line the run logs and any job its handler enqueues carry the enqueuing request's id. Passing it on to provider calls arrives with the provider's booking handlers.
+  - During a run, log lines also carry `job_id`, `job_kind` and `attempt`. Job events: `job_started`, `job_succeeded`, `job_retry_scheduled` (with `error` and the next `run_at`), `job_failed` (with `error`) and `job_lease_lost`. The worker logs `worker_started`, then `worker_stopped` on a clean exit or `worker_crashed` (with the traceback) when the loop raises. Run context is cleared after each job, so nothing leaks into the next job or the idle loop.
 - **Health:** `/healthz` (liveness); `/readyz` checks the database and that migrations are at head.
-- **Shutdown:** the API drains requests and closes SSE streams; the worker stops claiming jobs and finishes or abandons the current one (its lease expires).
+- **Shutdown:** the API drains requests and closes SSE streams. The worker runs as PID 1 in its container, where the kernel ignores SIGTERM unless the process handles it, so it installs SIGTERM and SIGINT handlers. On a signal it stops claiming, lets the current job finish (bounded by the handler timeout), disposes the database engine and exits. Compose gives it `stop_grace_period: 30s`; a job still running at SIGKILL stays `running` and is rerun after its lease expires.
 - **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data. The frontend is the Vite dev server on host port 5183 (`FRONTEND_PORT`). It polls for file changes (`VITE_USE_POLLING`), because file events from a Windows or macOS host do not cross the bind mount; a natively run dev server keeps native events.
 - **Proposed deployment:** the same images on a container platform, managed Postgres, and object storage for documents (the storage module has a single local implementation today; S3 is the documented swap).
 
@@ -396,7 +436,14 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - The search cache lives in each API process: replicas do not share it, and a restart empties it.
 - The transport origin is typed per search; trips do not store one.
 - Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
-- Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
+- Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment.
+- Expired and revoked session rows are not purged yet. A purge needs a periodic mechanism, which does not exist yet; it will come with the document storage sweep and pending-booking polling, and the session purge will use it.
+- Job rows are never purged. Finished rows are the diagnostic trail (attempts, `last_error`, `correlation_id`); a long-lived deployment would need a retention job.
+- The production job registry is empty until the booking and document handlers arrive, so the worker currently has nothing to run.
+- Leases are timed by each worker's clock, not the database's. Skew between worker hosts can make a live lease look expired, so two handler runs of the same job can overlap; the fence still lets only one of them complete or record a failure, and external effects rely on handler idempotency. Containers on one host share its clock.
+- No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
+- `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
+- The worker installs its signal handlers through the Unix event loop, so it runs in the Linux container, not directly on Windows.
 
 ## 20. Decisions
 
@@ -408,3 +455,4 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 | 4 | Identities | **Decided:** minimal login form with seeded users and opaque sessions; no email or registration (§5) |
 | 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |
 | 6 | Sharing | **Decided:** organizer grants viewer or editor by username; organizer membership locked; membership changes are versioned trip writes (§5) |
+| 7 | Job queue | **Decided:** our own `jobs` table rather than a library, so enqueue joins the caller's SQLAlchemy transaction on asyncpg. `SKIP LOCKED` claim, fixed 300 s lease without heartbeat, fenced completion on `attempts`, equal-jitter backoff, per-kind max attempts, one job at a time per worker, rows kept (§12) |

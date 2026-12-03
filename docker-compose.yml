@@ -1,5 +1,4 @@
-# Remaining application services (worker) are added when each project is
-# bootstrapped. Values below fall back to .env.example defaults.
+# Values below fall back to .env.example defaults.
 x-backend-env: &backend-env
   DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
   SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
@@ -10,6 +9,12 @@ x-backend-env: &backend-env
   PROVIDER_CONNECT_TIMEOUT_SECONDS: ${PROVIDER_CONNECT_TIMEOUT_SECONDS:-2}
   PROVIDER_READ_TIMEOUT_SECONDS: ${PROVIDER_READ_TIMEOUT_SECONDS:-5}
   SEARCH_CACHE_TTL_SECONDS: ${SEARCH_CACHE_TTL_SECONDS:-60}
+  WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-1}
+  JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-300}
+  JOB_HANDLER_TIMEOUT_SECONDS: ${JOB_HANDLER_TIMEOUT_SECONDS:-240}
+  JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-5}
+  JOB_BACKOFF_BASE_SECONDS: ${JOB_BACKOFF_BASE_SECONDS:-2}
+  JOB_BACKOFF_MAX_SECONDS: ${JOB_BACKOFF_MAX_SECONDS:-300}
 
 services:
   # One-shot: applies migrations and idempotent seed data before the API starts.
@@ -37,6 +42,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Same image as the API, different entrypoint: claims and runs persisted jobs.
+  worker:
+    image: travel-backend:local
+    command: ["python", "-m", "app.jobs.worker"]
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Above the typical handler time; a job still running at SIGKILL is rerun after its lease.
+    stop_grace_period: 30s
 
   # Vite dev server for the SPA; /api/* is proxied to the API, so the browser needs no CORS.
   frontend:

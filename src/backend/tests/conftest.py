@@ -1,9 +1,11 @@
 import asyncio
 import os
+import random
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +15,17 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from pydantic import SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.all_models import Base
 from app.auth.models import User
 from app.core.clock import get_clock
 from app.core.config import Settings
+from app.jobs.models import Job
+from app.jobs.service import enqueue_job
+from app.jobs.worker import WorkerOptions
 from app.main import create_app
 from app.seed import seed_users
 from app.trips.constants import TripEventKind, TripRole
@@ -30,6 +36,7 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://travel:travel@localhost:5442/travel_test"
 )
 SESSION_TTL = timedelta(hours=1)
+JITTER_SEED = 7
 # The task runner starts a dedicated mock for the tests; never the running stack's mock.
 PROVIDER_TEST_BASE_URL = os.environ.get("PROVIDER_TEST_BASE_URL", "http://localhost:4010")
 PROVIDER_TOKEN = os.environ.get("PROVIDER_TOKEN", "travel-demo-token")
@@ -44,6 +51,58 @@ class FrozenClock:
 
     def advance(self, delta: timedelta) -> None:
         self.current += delta
+
+
+def marker_id(job_id: uuid.UUID, tag: str = "") -> uuid.UUID:
+    return uuid.uuid5(job_id, tag)
+
+
+async def write_marker(session: AsyncSession, marker: uuid.UUID) -> None:
+    """A job handler's idempotent side effect: an upsert keyed by the marker id
+    into an existing table."""
+    await session.execute(
+        insert(User)
+        .values(
+            id=marker,
+            username=f"marker-{marker.hex}",
+            display_name="Job marker",
+            password_hash="-",
+        )
+        .on_conflict_do_nothing(index_elements=[User.id])
+    )
+
+
+async def enqueue_one(db_session: AsyncSession, clock: FrozenClock, kind: StrEnum) -> uuid.UUID:
+    job = await enqueue_job(db_session, kind, {}, clock=clock)
+    await db_session.commit()
+    return job.id
+
+
+async def stored_job(app: FastAPI, job_id: uuid.UUID) -> Job:
+    async with app.state.sessionmaker() as fresh:
+        job: Job | None = await fresh.get(Job, job_id)
+    assert job is not None
+    return job
+
+
+async def marker_count(app: FastAPI, marker: uuid.UUID) -> int:
+    async with app.state.sessionmaker() as fresh:
+        return await fresh.scalar(select(func.count()).where(User.id == marker)) or 0
+
+
+def worker_options(**overrides: Any) -> WorkerOptions:
+    """Worker tuning with the production defaults; the seeded jitter source keeps backoff
+    deterministic, so tests can recompute the exact delay with `random.Random(JITTER_SEED)`."""
+    options: dict[str, Any] = {
+        "lease": timedelta(seconds=300),
+        "handler_timeout": timedelta(seconds=240),
+        "poll_interval": timedelta(seconds=1),
+        "backoff_base": 2.0,
+        "backoff_cap": 300.0,
+        "default_max_attempts": 5,
+        "rand": random.Random(JITTER_SEED),  # noqa: S311 - test jitter, not security-sensitive
+    }
+    return WorkerOptions(**(options | overrides))
 
 
 @pytest.fixture(scope="session")
