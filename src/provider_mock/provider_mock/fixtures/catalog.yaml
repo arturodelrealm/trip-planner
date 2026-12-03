@@ -19,20 +19,37 @@ destinations:
 suppliers:
   - id: andes-air
     name: Andes Air
+  - id: pacifico-air
+    name: Pacífico Air
   - id: costa-express
     name: Costa Express Buses
+  - id: litoral-buses
+    name: Litoral Buses
+  - id: norte-grande-buses
+    name: Norte Grande Buses
   # Always times out, but only serves Santiago -> Valparaíso, so only that search is partial.
   - id: ruta-sur-buses
     name: Ruta Sur Buses
     behavior: timeout
+  # The only accommodation supplier in San Pedro de Atacama, so rate limiting it makes
+  # that search fail with 429. Keep it that way.
   - id: altiplano-lodges
     name: Altiplano Lodges
+  # The only accommodation supplier in Valparaíso.
   - id: cordillera-stays
     name: Cordillera Stays
+  - id: urbano-hotels
+    name: Urbano Hotels
+  - id: austral-lodges
+    name: Austral Lodges
   - id: patagonia-trails
     name: Patagonia Trails
   - id: desierto-tours
     name: Desierto Tours
+  - id: altura-expeditions
+    name: Altura Expeditions
+  - id: puerto-tours
+    name: Puerto Tours
 
 templates:
   # --- transport ---------------------------------------------------------------
@@ -48,6 +65,43 @@ templates:
     duration_minutes: 240
     base_price: "145.00"
     per_extra_traveler: "145.00"
+  - id: andes-scl-atacama-pm
+    supplier: andes-air
+    category: transport
+    origin: Santiago
+    destination: San Pedro de Atacama
+    title: Santiago to San Pedro de Atacama, afternoon flight via Calama
+    description: Flight to Calama with a shared shuttle to San Pedro de Atacama.
+    restrictions: [One checked bag included, Changes allowed for a fee]
+    starts_local: "13:45"
+    duration_minutes: 235
+    base_price: "189.00"
+    per_extra_traveler: "189.00"
+  - id: pacifico-scl-atacama-early
+    supplier: pacifico-air
+    category: transport
+    origin: Santiago
+    destination: San Pedro de Atacama
+    title: Santiago to San Pedro de Atacama, early low-cost flight via Calama
+    description: Low-cost flight to Calama; the shuttle to San Pedro de Atacama is included.
+    restrictions: [Personal item only, Seat selection extra, Non-refundable]
+    starts_local: "06:05"
+    duration_minutes: 255
+    base_price: "98.00"
+    per_extra_traveler: "98.00"
+  # Arrives the next afternoon, so it only appears for windows of two days or more.
+  - id: nortegrande-scl-atacama-overnight
+    supplier: norte-grande-buses
+    category: transport
+    origin: Santiago
+    destination: San Pedro de Atacama
+    title: Santiago to San Pedro de Atacama, overnight bus
+    description: Full-flat bed bus with two meals, about 23 hours on the road.
+    restrictions: [Two stops for meals]
+    starts_local: "18:00"
+    duration_minutes: 1380
+    base_price: "62.00"
+    per_extra_traveler: "62.00"
   - id: andes-scl-natales-am
     supplier: andes-air
     category: transport
@@ -62,6 +116,42 @@ templates:
     per_extra_traveler: "210.00"
     booking_outcome: pending_then_confirmed
     pending_seconds: 120
+  - id: andes-scl-natales-via-pua
+    supplier: andes-air
+    category: transport
+    origin: Santiago
+    destination: Puerto Natales
+    title: Santiago to Puerto Natales via Punta Arenas
+    description: Flight to Punta Arenas with a connecting bus to Puerto Natales.
+    restrictions: [One checked bag included, One free date change]
+    starts_local: "12:15"
+    duration_minutes: 420
+    base_price: "185.00"
+    per_extra_traveler: "185.00"
+  - id: pacifico-scl-natales-early
+    supplier: pacifico-air
+    category: transport
+    origin: Santiago
+    destination: Puerto Natales
+    title: Santiago to Puerto Natales, early low-cost flight via Punta Arenas
+    description: Low-cost flight to Punta Arenas with a connecting bus to Puerto Natales.
+    restrictions: [Personal item only, Non-refundable, Bus connection not guaranteed]
+    starts_local: "06:40"
+    duration_minutes: 390
+    base_price: "139.00"
+    per_extra_traveler: "139.00"
+  - id: costa-scl-valpo-0630
+    supplier: costa-express
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 06:30 bus
+    description: Direct intercity bus from Terminal Alameda.
+    restrictions: [Seat assigned at boarding]
+    starts_local: "06:30"
+    duration_minutes: 110
+    base_price: "7.90"
+    per_extra_traveler: "7.90"
   - id: costa-scl-valpo-0800
     supplier: costa-express
     category: transport
@@ -74,6 +164,41 @@ templates:
     duration_minutes: 110
     base_price: "9.50"
     per_extra_traveler: "9.50"
+  - id: costa-scl-valpo-1830
+    supplier: costa-express
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 18:30 bus
+    description: Direct intercity bus from Terminal Alameda; evening rush hour.
+    restrictions: [Seat assigned at boarding]
+    starts_local: "18:30"
+    duration_minutes: 135
+    base_price: "11.00"
+    per_extra_traveler: "11.00"
+  - id: litoral-scl-valpo-0915
+    supplier: litoral-buses
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 09:15 premium bus
+    description: Salon-cama seats with a snack, from Terminal Pajaritos.
+    restrictions: [Free change up to 4 hours before departure]
+    starts_local: "09:15"
+    duration_minutes: 100
+    base_price: "14.50"
+    per_extra_traveler: "14.50"
+  - id: litoral-scl-valpo-1500
+    supplier: litoral-buses
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 15:00 bus
+    description: Semi-cama bus from Terminal Pajaritos.
+    starts_local: "15:00"
+    duration_minutes: 105
+    base_price: "10.20"
+    per_extra_traveler: "10.20"
   - id: rutasur-scl-valpo-0830
     supplier: ruta-sur-buses
     category: transport
@@ -99,6 +224,37 @@ templates:
     per_extra_traveler: "40.00"
     max_travelers: 4
     scenario: flaky_price
+  - id: altiplano-atacama-hostel
+    supplier: altiplano-lodges
+    category: accommodation
+    destination: San Pedro de Atacama
+    title: Altiplano Backpackers Hostel
+    description: Private rooms around a shared courtyard and kitchen, in the village center.
+    restrictions: [Shared bathroom, Cash or debit only at the property]
+    base_price: "45.00"
+    per_extra_traveler: "30.00"
+    max_travelers: 6
+  - id: altiplano-atacama-suites
+    supplier: altiplano-lodges
+    category: accommodation
+    destination: San Pedro de Atacama
+    title: Licancabur Desert Suites
+    description: All-inclusive suites with pool, spa, and daily guided excursions.
+    restrictions: [All meals and excursions included, Non-refundable]
+    base_price: "390.00"
+    per_extra_traveler: "90.00"
+    max_travelers: 4
+  # Never fits a party of three or more.
+  - id: altiplano-atacama-cabin
+    supplier: altiplano-lodges
+    category: accommodation
+    destination: San Pedro de Atacama
+    title: Ayllu Eco Cabin
+    description: Solar-powered cabin for two in the oasis, three kilometers from the village.
+    restrictions: [Adults only, No electricity after 23:00, Bicycle or taxi to the village]
+    base_price: "140.00"
+    per_extra_traveler: "0.00"
+    max_travelers: 2
   - id: altiplano-natales-fjord
     supplier: altiplano-lodges
     category: accommodation
@@ -108,6 +264,36 @@ templates:
     base_price: "150.00"
     per_extra_traveler: "35.00"
     max_travelers: 4
+  - id: austral-natales-hostel
+    supplier: austral-lodges
+    category: accommodation
+    destination: Puerto Natales
+    title: Última Esperanza Hostel
+    description: Simple rooms near the bus terminal, with gear storage for trekkers.
+    restrictions: [Shared bathroom]
+    base_price: "40.00"
+    per_extra_traveler: "28.00"
+    max_travelers: 6
+  - id: austral-natales-inn
+    supplier: austral-lodges
+    category: accommodation
+    destination: Puerto Natales
+    title: Natales Harbor Inn
+    description: Family-run inn two blocks from the waterfront, breakfast included.
+    restrictions: [Breakfast included]
+    base_price: "110.00"
+    per_extra_traveler: "25.00"
+    max_travelers: 4
+  - id: austral-paine-domes
+    supplier: austral-lodges
+    category: accommodation
+    destination: Puerto Natales
+    title: Torres del Paine Eco Domes
+    description: Heated domes inside the park, full board, two hours' drive from town.
+    restrictions: [Full board included, Non-refundable, Two hours from Puerto Natales]
+    base_price: "320.00"
+    per_extra_traveler: "70.00"
+    max_travelers: 2
   - id: cordillera-santiago-lastarria
     supplier: cordillera-stays
     category: accommodation
@@ -116,6 +302,36 @@ templates:
     description: Boutique hotel in the Lastarria neighborhood.
     base_price: "120.00"
     per_extra_traveler: "25.00"
+    max_travelers: 3
+  - id: urbano-santiago-providencia
+    supplier: urbano-hotels
+    category: accommodation
+    destination: Santiago
+    title: Providencia Business Hotel
+    description: Business hotel next to the metro, with a gym and a rooftop pool.
+    restrictions: [Free cancellation until 48 hours before check-in]
+    base_price: "135.00"
+    per_extra_traveler: "20.00"
+    max_travelers: 4
+  - id: urbano-santiago-bellavista
+    supplier: urbano-hotels
+    category: accommodation
+    destination: Santiago
+    title: Bellavista Hostel
+    description: Private rooms in the Bellavista nightlife district.
+    restrictions: [Shared bathroom, Noisy on weekends]
+    base_price: "32.00"
+    per_extra_traveler: "22.00"
+    max_travelers: 6
+  - id: urbano-santiago-airport
+    supplier: urbano-hotels
+    category: accommodation
+    destination: Santiago
+    title: Airport Transit Hotel
+    description: Hotel across from the international terminal, 30 minutes from downtown.
+    restrictions: [Non-refundable]
+    base_price: "99.00"
+    per_extra_traveler: "15.00"
     max_travelers: 3
   - id: cordillera-valpo-cerro
     supplier: cordillera-stays
@@ -130,6 +346,36 @@ templates:
     # The supplier rejects the reservation after accepting it.
     booking_outcome: pending_then_failed
     pending_seconds: 90
+  - id: cordillera-valpo-concepcion
+    supplier: cordillera-stays
+    category: accommodation
+    destination: Valparaíso
+    title: Cerro Concepción Boutique Hotel
+    description: Boutique hotel with a terrace restaurant overlooking the bay.
+    restrictions: [Breakfast included, No children under 12]
+    base_price: "160.00"
+    per_extra_traveler: "30.00"
+    max_travelers: 3
+  - id: cordillera-valpo-hostel
+    supplier: cordillera-stays
+    category: accommodation
+    destination: Valparaíso
+    title: Valparaíso Harbor Hostel
+    description: Colorful hostel near Plaza Sotomayor and the harbor.
+    restrictions: [Shared bathroom]
+    base_price: "35.00"
+    per_extra_traveler: "25.00"
+    max_travelers: 8
+  - id: cordillera-valpo-loft
+    supplier: cordillera-stays
+    category: accommodation
+    destination: Valparaíso
+    title: Bellavista Hill Loft
+    description: Self-catering loft for two at the top of a funicular.
+    restrictions: [Steep stairs, No parking, Self check-in]
+    base_price: "110.00"
+    per_extra_traveler: "15.00"
+    max_travelers: 2
 
   # --- activities ----------------------------------------------------------------
   # Becomes unavailable after two quote retrievals.
@@ -146,6 +392,40 @@ templates:
     per_extra_traveler: "95.00"
     max_travelers: 8
     scenario: sells_out
+  - id: patagonia-grey-glacier
+    supplier: patagonia-trails
+    category: activity
+    destination: Puerto Natales
+    title: Grey Glacier boat trip, full day
+    description: Park transfer and a boat on Lago Grey to the glacier face.
+    restrictions: [Cancelled in strong wind]
+    starts_local: "07:30"
+    duration_minutes: 660
+    base_price: "140.00"
+    per_extra_traveler: "140.00"
+    max_travelers: 12
+  - id: patagonia-milodon-cave
+    supplier: patagonia-trails
+    category: activity
+    destination: Puerto Natales
+    title: Milodon Cave half-day tour
+    description: Afternoon visit to the cave and the Cerro Benítez lookout.
+    starts_local: "14:00"
+    duration_minutes: 210
+    base_price: "28.00"
+    per_extra_traveler: "28.00"
+  - id: patagonia-serrano-kayak
+    supplier: patagonia-trails
+    category: activity
+    destination: Puerto Natales
+    title: Serrano River kayaking
+    description: Guided kayak trip down the Serrano River with dry suits provided.
+    restrictions: [Minimum age 14, Must be able to swim]
+    starts_local: "09:00"
+    duration_minutes: 360
+    base_price: "115.00"
+    per_extra_traveler: "115.00"
+    max_travelers: 6
   - id: patagonia-valpo-murals
     supplier: patagonia-trails
     category: activity
@@ -156,6 +436,40 @@ templates:
     duration_minutes: 180
     base_price: "25.00"
     per_extra_traveler: "25.00"
+  - id: puerto-valpo-bay-boat
+    supplier: puerto-tours
+    category: activity
+    destination: Valparaíso
+    title: Valparaíso bay boat ride
+    description: Forty-minute boat ride around the harbor from Muelle Prat.
+    restrictions: [Life jackets mandatory]
+    starts_local: "12:00"
+    duration_minutes: 40
+    base_price: "8.00"
+    per_extra_traveler: "8.00"
+  - id: puerto-valpo-poets-walk
+    supplier: puerto-tours
+    category: activity
+    destination: Valparaíso
+    title: Poets' house and Cerro Bellavista walk
+    description: Afternoon walk through the open-air museum ending at a poet's house museum.
+    restrictions: [Many stairs]
+    starts_local: "15:00"
+    duration_minutes: 150
+    base_price: "22.00"
+    per_extra_traveler: "22.00"
+  - id: puerto-casablanca-wine
+    supplier: puerto-tours
+    category: activity
+    destination: Valparaíso
+    title: Casablanca Valley wine tour
+    description: Visits to two wineries with tastings and lunch, transport from Valparaíso.
+    restrictions: [Minimum age 18]
+    starts_local: "09:30"
+    duration_minutes: 480
+    base_price: "85.00"
+    per_extra_traveler: "85.00"
+    max_travelers: 10
   - id: desierto-moon-valley
     supplier: desierto-tours
     category: activity
@@ -168,6 +482,40 @@ templates:
     per_extra_traveler: "30.00"
     booking_outcome: pending_then_confirmed
     pending_seconds: 60
+  - id: altura-tatio-geysers
+    supplier: altura-expeditions
+    category: activity
+    destination: San Pedro de Atacama
+    title: El Tatio geysers at sunrise
+    description: Pre-dawn departure to the geyser field, with breakfast and hot springs.
+    restrictions: [Altitude 4,300 m, Not suitable for children under 6, Very cold at dawn]
+    starts_local: "04:30"
+    duration_minutes: 420
+    base_price: "55.00"
+    per_extra_traveler: "55.00"
+  - id: altura-cejar-lagoon
+    supplier: altura-expeditions
+    category: activity
+    destination: San Pedro de Atacama
+    title: Cejar salt lagoon float
+    description: Float in the salt lagoon, then sunset at the Tebinquiche lagoons.
+    restrictions: [Bring a towel and drinking water]
+    starts_local: "14:00"
+    duration_minutes: 300
+    base_price: "40.00"
+    per_extra_traveler: "40.00"
+  - id: desierto-sandboarding
+    supplier: desierto-tours
+    category: activity
+    destination: San Pedro de Atacama
+    title: Sandboarding in Death Valley
+    description: Morning sandboarding session on the dunes with boards and instruction.
+    restrictions: [Minimum age 10]
+    starts_local: "09:00"
+    duration_minutes: 180
+    base_price: "35.00"
+    per_extra_traveler: "35.00"
+    max_travelers: 6
   - id: desierto-stargazing
     supplier: desierto-tours
     category: activity
