@@ -2,6 +2,7 @@ import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -89,3 +90,19 @@ async def login_token(client: httpx.AsyncClient, username: str, password: str) -
     assert response.status_code == 200, response.text
     token: str = response.json()["access_token"]
     return token
+
+
+async def auth_headers(client: httpx.AsyncClient, username: str) -> dict[str, str]:
+    """Signs in a demo user (password `<username>-demo`) and returns bearer headers."""
+    return {"Authorization": f"Bearer {await login_token(client, username, f'{username}-demo')}"}
+
+
+def trip_payload(**overrides: Any) -> dict[str, Any]:
+    return {
+        "name": "Lisbon offsite",
+        "destinations": ["Lisbon", "Porto"],
+        "starts_on": "2030-06-10",
+        "ends_on": "2030-06-13",
+        "travelers": 3,
+        "budget_amount": "2500.00",
+    } | overrides

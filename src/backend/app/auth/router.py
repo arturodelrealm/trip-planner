@@ -2,20 +2,16 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import service
 from app.auth.dependencies import CurrentUserDep
 from app.auth.schemas import LoginRequest, LoginResponse, UserOut
-from app.core.clock import Clock, get_clock
+from app.core.clock import ClockDep
 from app.core.config import Settings, get_settings
-from app.core.db import get_session
+from app.core.db import SessionDep
 from app.core.errors import ErrorResponse
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-ClockDep = Annotated[Clock, Depends(get_clock)]
 
 
 @router.post(

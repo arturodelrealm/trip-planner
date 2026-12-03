@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Annotated, Protocol
+
+from fastapi import Depends
 
 
 class Clock(Protocol):
@@ -13,3 +15,6 @@ class SystemClock:
 
 def get_clock() -> Clock:
     return SystemClock()
+
+
+ClockDep = Annotated[Clock, Depends(get_clock)]

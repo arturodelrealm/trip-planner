@@ -34,7 +34,7 @@ Other agents can use the same files: `AGENTS.md` is tool-agnostic and the skills
   - import-linter: the app cannot import the mock; MCP code cannot import write services
   - type checking, lint, and migration drift checks
 - Behavior tests against real Postgres and the real mock over HTTP, including failure scenarios (lost responses, concurrency, permission checks)
-- Independent evaluator pass per task (fresh context, runs the checks, tries to break invariants); reports in `.apge/spec/plans/*/epic-*/`
+- Independent evaluator pass per task (fresh context, runs the checks, tries to break invariants); reports kept locally in `.apge/spec/plans/*/epic-*/` (gitignored) and summarized in each PR
 - Manual review of the critical paths: transactions and locks, booking state transitions, permission checks, MCP tool list
 
 ## Where AI was wrong

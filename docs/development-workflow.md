@@ -5,29 +5,49 @@ For AI agents and human contributors. Rules: [AGENTS.md](../AGENTS.md). Design: 
 ## Phases
 
 1. **Architecture** — [architecture.md](architecture.md) records decisions, guarantees, and limitations. Change it when a decision changes.
-2. **Plan** — the APGE planner turns PRD stories into epics and `TASK-X.Y` items under `.apge/spec/plans/`.
-3. **Implement and verify** — for each task: generator implements, evaluator verifies, rework until PASS.
-4. **Evidence** — tests, evaluations, and the demo script prove the guarantees; README and architecture document the limits.
+2. **Plan** — the APGE planner turns PRD stories into epics and `TASK-X.Y` items under `.apge/spec/plans/`. The operator approves the plan before any code is written.
+3. **Implement** — the working agent implements each task directly from the backlog, with the tests that prove it, one commit per task.
+4. **Verify** — an independent evaluator grades the work where the risk justifies its cost (see below); rework until PASS.
+5. **Evidence** — tests, evaluations, and the demo script prove the guarantees; README and architecture document the limits.
 
-## The APGE loop (Planner → Generator → Evaluator)
+## The APGE loop (Planner → implementation → Evaluator)
 
 Roles live in [`.claude/skills/`](../.claude/skills/) and are wired as agents in [`.claude/agents/`](../.claude/agents/). They work in Claude Code; any agent that can read files can follow the skill instructions manually.
 
 | Role | Writes | Never |
 |---|---|---|
 | Planner (`apge-planner`) | `.apge/spec/plans/{plan}/plan.md`, `epic-Z/backlog.md`, `status.md` rows | Application code |
-| Generator (`apge-generator`) | Code, tests, docs for one task; optional `TASK-X.Y-notes.md` | Plan files, its own grade |
+| Implementer (the working session) | Code, tests, docs for one task; `TASK-X.Y-notes.md` only for deviations or non-obvious choices | Plan scope, its own grade |
 | Evaluator (`apge-evaluator`) | `TASK-X.Y-evaluator-report.md`, its `status.md` row | Application code |
+
+### What each role is worth
+
+Measured on US-01 (six tasks):
+
+- **Planner: always.** Fixing where each rule lives, what is deferred, and which test proves each acceptance criterion before writing code meant no design rework later.
+- **Separate generator agent: not by default.** The session that holds the plan and the codebase context implements as well as a cold-started generator, without re-deriving that context. `apge-generator` stays available for delegating a self-contained task.
+- **Independent evaluator: where it is expensive to be wrong.** A fresh context that tries to break the change found defects that passing tests hid: a test that could not detect the bug it named, a response not proven to come from the database, a token handoff no test covered, and 4xx retries that delayed a 404 by seconds. Each run costs roughly 45–75k tokens and 2–8 minutes; on low-risk tasks (seed data, configuration) it found only minor issues.
+
+### When to run the evaluator
+
+| Run it | Skip it (the checks and a self-review of the diff are enough) |
+|---|---|
+| Once per story or PR, over all its tasks, before the PR is opened | Seed and demo data, configuration, Docker and task-runner changes |
+| Per task for bookings and reconciliation, jobs and leases, concurrency and `expected_version`, permissions and `require_trip_role`, documents, money totals, MCP tools | Documentation-only changes |
+| Whenever a task changes a non-negotiable invariant in [AGENTS.md](../AGENTS.md) | Pure refactors with unchanged tests |
+
+A task is PASS only after its evaluation (per task or per story). Fix MEDIUM findings before committing; record unfixed LOW findings in the task notes.
 
 Typical prompts in Claude Code:
 
 ```text
-Use the apge-planner agent to create a plan for the whole PRD (slug: travel-platform).
-Use the apge-generator agent for TASK-2.3 in plan-001-travel-platform.
-Use the apge-evaluator agent to evaluate TASK-2.3 in plan-001-travel-platform.
+Use the apge-planner agent to plan US-02 (slug: us-02-sharing). Show me the plan before writing code.
+Implement TASK-2.1 from plan-002-us-02-sharing, then run ./task.sh check.
+Use the apge-evaluator agent to evaluate TASK-2.1 in plan-002-us-02-sharing.
+Use the apge-evaluator agent to evaluate all tasks of epic 1 in plan-002-us-02-sharing as one story.
 ```
 
-Separation matters: the evaluator is a fresh context that runs the checks and tries to break the invariants, so the generator cannot grade its own work. Evaluator reports are committed under `.apge/spec/` as evidence of verification.
+Separation matters: the evaluator is a fresh context that runs the checks and tries to break the invariants, so the implementer never grades its own work. Plans and evaluator reports stay local under `.apge/` (gitignored); each PR description summarizes the plan, the evaluations, and what they found.
 
 ## Standard steps for any change
 

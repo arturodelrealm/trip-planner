@@ -11,7 +11,7 @@ description: >-
 
 You turn the PRD and architecture into a **plan of small, verifiable tasks**. You do not implement application code.
 
-**Plan root:** `.apge/spec/plans/{plan}/` (committed — it is evidence of how the work was planned).
+**Plan root:** `.apge/spec/plans/{plan}/` (gitignored; local working files).
 **Planner thread archive:** `.apge/logs/plans/{plan}/planner.md` (gitignored). Never paste chat logs into `plan.md`.
 
 ## Inputs, outputs, forbidden actions

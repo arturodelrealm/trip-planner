@@ -17,11 +17,15 @@ logger = structlog.get_logger(__name__)
 class ErrorCode(StrEnum):
     VALIDATION_ERROR = "VALIDATION_ERROR"
     NOT_AUTHENTICATED = "NOT_AUTHENTICATED"
+    FORBIDDEN = "FORBIDDEN"
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     NOT_FOUND = "NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
     HTTP_ERROR = "HTTP_ERROR"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+
+
+VALIDATION_MESSAGE = "The request is invalid; see details.fields."
 
 
 class AppError(Exception):
@@ -89,7 +93,7 @@ async def _handle_validation_error(request: Request, exc: Exception) -> JSONResp
     return _error_response(
         request,
         code=ErrorCode.VALIDATION_ERROR,
-        message="The request is invalid; see details.fields.",
+        message=VALIDATION_MESSAGE,
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         details={"fields": fields},
     )
