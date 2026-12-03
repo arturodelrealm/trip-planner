@@ -6,6 +6,10 @@ export const ErrorCode = {
   InvalidCredentials: 'INVALID_CREDENTIALS',
   Forbidden: 'FORBIDDEN',
   NotFound: 'NOT_FOUND',
+  AlreadyMember: 'ALREADY_MEMBER',
+  MemberNotFound: 'MEMBER_NOT_FOUND',
+  OrganizerMembershipLocked: 'ORGANIZER_MEMBERSHIP_LOCKED',
+  VersionConflict: 'VERSION_CONFLICT',
   // Used when an error response has no body the backend wrote.
   HttpError: 'HTTP_ERROR',
   InternalError: 'INTERNAL_ERROR',
