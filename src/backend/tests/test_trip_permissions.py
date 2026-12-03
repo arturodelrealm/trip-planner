@@ -64,6 +64,13 @@ TRIP_ROUTES = [
         200,
         lambda users: {"user_id": users["viewer"], "params": {"expected_version": 1}},
     ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/search",
+        TripRole.VIEWER,
+        200,
+        lambda _: {"json": {"category": "accommodation"}},
+    ),
 ]
 
 ROLE_OF = {"organizer": TripRole.ORGANIZER, "editor": TripRole.EDITOR, "viewer": TripRole.VIEWER}

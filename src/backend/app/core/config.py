@@ -1,8 +1,15 @@
+from enum import StrEnum
 from typing import Self
 
 from fastapi import Request
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class TravelProviderKind(StrEnum):
+    """Travel provider implementations; `app.provider` builds the one selected here."""
+
+    HTTP = "http"
 
 
 class Settings(BaseSettings):
@@ -18,6 +25,13 @@ class Settings(BaseSettings):
     job_max_attempts: int = Field(default=5, gt=0)
     job_backoff_base_seconds: float = Field(default=2, gt=0)
     job_backoff_max_seconds: float = Field(default=300, gt=0)
+
+    travel_provider: TravelProviderKind = TravelProviderKind.HTTP
+    provider_base_url: str = "http://provider-mock:4010/v1"
+    provider_token: SecretStr = SecretStr("")
+    provider_connect_timeout_seconds: float = Field(default=2, gt=0)
+    provider_read_timeout_seconds: float = Field(default=5, gt=0)
+    search_cache_ttl_seconds: int = Field(default=60, ge=0)
 
     @model_validator(mode="after")
     def _handler_timeout_within_lease(self) -> Self:

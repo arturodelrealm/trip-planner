@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login and US-01 (create and return to a trip) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Sharing, search, itinerary, bookings, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), and US-03 (search and compare options) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Itinerary, bookings, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -93,10 +93,12 @@ Fictional suppliers modeled on the kinds of companies a travel aggregator fronts
 
 | Destination | Time zone | Inventory |
 |---|---|---|
-| Santiago | `America/Santiago` (DST) | Hotel; origin of every transport route |
-| Valparaíso | `America/Santiago` | Two bus suppliers from Santiago, guesthouse, walking tour |
-| San Pedro de Atacama | `America/Santiago` | Flight from Santiago, lodge, two tours |
-| Puerto Natales | `America/Punta_Arenas` (UTC-3 all year) | Flight from Santiago, hotel, Torres del Paine trek |
+| Santiago | `America/Santiago` (DST) | 4 stays (`cordillera-stays`, `urbano-hotels`): boutique, business, hostel, airport hotel; origin of every transport route; no activities |
+| Valparaíso | `America/Santiago` | 6 buses from Santiago, 06:30 to 18:30 (`costa-express`, `litoral-buses`, plus `ruta-sur-buses`, which always times out); 4 stays, all from `cordillera-stays`; 4 activities (`patagonia-trails`, `puerto-tours`): murals walk, bay boat, poets' walk, Casablanca wine tour |
+| San Pedro de Atacama | `America/Santiago` | 4 options from Santiago (`andes-air`, `pacifico-air`, `norte-grande-buses`): two flights, a low-cost flight, and an overnight bus that arrives the next day; 4 stays, all from `altiplano-lodges`, from hostel to all-inclusive suites (the eco cabin takes two travelers at most); 5 activities (`desierto-tours`, `altura-expeditions`) |
+| Puerto Natales | `America/Punta_Arenas` (UTC-3 all year) | 3 flights from Santiago (`andes-air`, `pacifico-air`), direct or via Punta Arenas; 4 stays (`altiplano-lodges`, `austral-lodges`; the park domes take two travelers at most); 4 activities from `patagonia-trails`, including the Torres del Paine trek |
+
+Options differ in price, schedule, duration, party size, and restrictions, so searches have something to compare. Accommodation in San Pedro de Atacama and in Valparaíso each comes from a single supplier on purpose: rate limiting `altiplano-lodges` fails the whole San Pedro search with 429.
 
 Any future dates work: each search expands the catalog into offers for the requested window and party. Prices are totals for the whole party and stay.
 
@@ -105,10 +107,10 @@ Any future dates work: each search expands the catalog into offers for the reque
 | Behavior | How to see it |
 |---|---|
 | Complete search | `accommodation` in `San Pedro de Atacama` |
-| Partial search | `transport` from `Santiago` to `Valparaíso`: `ruta-sur-buses` always times out (`PROVIDER_TIMEOUT` warning), `costa-express` answers |
+| Partial search | `transport` from `Santiago` to `Valparaíso`: `ruta-sur-buses` always times out (`PROVIDER_TIMEOUT` warning), `costa-express` and `litoral-buses` answer |
 | Empty search | `activity` in `Santiago` |
 | Failed search (503) | the partial search above with `providerId: ruta-sur-buses` |
-| Rate limited (429) | `POST /_control/suppliers/altiplano-lodges {"behavior": "rate_limited"}`, then search with `providerId: altiplano-lodges` |
+| Rate limited (429) | `POST /_control/suppliers/altiplano-lodges {"behavior": "rate_limited"}`, then search `accommodation` in `San Pedro de Atacama` (with or without `providerId: altiplano-lodges`) |
 | Expired quote → `OFFER_CHANGED` | book more than `MOCK_QUOTE_TTL_MINUTES` (15) after the search, or advance the clock |
 | Price change → `OFFER_CHANGED` | `Adobe Lodge San Pedro`: the price rises 8% on the second `GET /offers/{id}` |
 | Sold out → `OFFER_UNAVAILABLE` | `Torres del Paine base trek`: unavailable after two `GET /offers/{id}` |
@@ -136,11 +138,17 @@ The generated contract models (`provider_mock/contract.py`) come from `openAPI.j
 
 On the trip page, the organizer sees a members section with an add form. They type a username and choose viewer or editor access, can switch a member between viewer and editor, and can remove a member. Other members see the list only. For example, sign in as `organizer`, add `outsider` as a viewer to the demo trip, then sign in as `outsider`: the trip is now listed, and its member controls are hidden. The server enforces the same rules on every request: viewers and editors get 403 for membership changes, and a removed member gets 404 on their next request. The organizer's own membership cannot be changed, and there is no user directory, so you need to know the username. The full permission matrix is in [architecture §5](docs/architecture.md#permission-matrix).
 
+### Searching options
+
+On the trip page, every participant (viewer included) can search transport, accommodation, or activities. Dates and travelers start from the trip's values; leave the destination on "All trip destinations" to search each one, or pick one. Transport needs an origin (every mock route starts in `Santiago`), typed in the search form; trips do not store it. Each destination shows its own outcome: a complete search, partial results with the suppliers that failed, no options, or a failed search with when to retry. Offers are labeled as estimates with their search time and how long the price is valid; a result answered from the 60-second cache says so.
+
+To see every state on the demo trip (San Pedro de Atacama and Valparaíso): accommodation is complete; transport from `Santiago` is partial for Valparaíso (one bus supplier always times out); a trip with Santiago as a destination has no activities (empty); and `POST /_control/failure {"mode": "unavailable"}` in the mock's Swagger UI makes every search fail (`{"mode": "none"}` restores it). The search runs through the `TravelProvider` interface (`app/provider`), so another provider means a new implementation and a `TRAVEL_PROVIDER` value; see [architecture §4](docs/architecture.md#extension-points).
+
 ## Tests and evaluations
 
 | Command | What it proves |
 |---|---|
-| `make test` | Backend behavior against real Postgres and the real mock |
+| `make test` | Backend behavior against real Postgres and the real mock (a dedicated mock instance on its own test database, started by the task) |
 | `make test-mock` | Mock behavior (idempotency, expiry, persistence) |
 | `make contract-test` | Mock responses conform to `openAPI.json` (Schemathesis) |
 | `make eval` | Deterministic search and assistant evaluations (no model, free) |

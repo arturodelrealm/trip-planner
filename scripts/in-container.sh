@@ -29,6 +29,32 @@ python_projects() {
   done
 }
 
+# Starts the mock on its test database (created on demand, then reset) in the background
+# and sets mock_pid. Argument: supplier timeout in seconds.
+start_test_mock() {
+  export MOCK_DATABASE_URL="$MOCK_TEST_DATABASE_URL" MOCK_SUPPLIER_TIMEOUT_SECONDS="$1"
+  uvp "$MOCK" python -c "import asyncio, os; from provider_mock.db import create_database_if_missing; asyncio.run(create_database_if_missing(os.environ['MOCK_DATABASE_URL']))"
+  # Started from the environment synced above rather than through `uv run`, so mock_pid is
+  # uvicorn itself and stop_test_mock really stops it.
+  "/venvs/$(basename "$MOCK")/bin/uvicorn" provider_mock.main:app --port "$MOCK_PORT" --app-dir "$MOCK" --no-access-log &
+  mock_pid=$!
+  for _ in $(seq 1 30); do
+    python -c "import urllib.request; urllib.request.urlopen('http://localhost:$MOCK_PORT/healthz')" 2>/dev/null && break
+    sleep 1
+  done
+  python -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://localhost:$MOCK_PORT/_control/reset', method='POST'))"
+}
+
+# Stops the test mock and waits until its port is free, so the next task can start its own.
+stop_test_mock() {
+  kill "${mock_pid:-}" 2>/dev/null || true
+  wait "${mock_pid:-}" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    python -c "import urllib.request; urllib.request.urlopen('http://localhost:$MOCK_PORT/healthz')" 2>/dev/null || return 0
+    sleep 0.5
+  done
+}
+
 slug() { echo "$1" | tr '[:upper:]' '[:lower:]' | tr ' ' '_' | tr -cd 'a-z0-9_'; }
 
 run_task() {
@@ -53,25 +79,25 @@ run_task() {
       if ready "$BACKEND"; then (cd "$BACKEND" && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run lint-imports); else skip "$BACKEND"; fi
       ;;
     test)
-      if ready "$BACKEND"; then uvp "$BACKEND" pytest "$BACKEND"; else skip "$BACKEND"; fi
+      if ! ready "$BACKEND"; then skip "$BACKEND"; return 0; fi
+      # Provider tests talk to a real mock over HTTP: a dedicated instance on its test
+      # database, so /_control changes never reach the mock of the running stack. Its
+      # supplier timeout (1 s) is longer than the short read timeout of the timeout tests.
+      if ready "$MOCK"; then
+        start_test_mock 1
+        trap 'stop_test_mock; trap - RETURN' RETURN
+        export PROVIDER_TEST_BASE_URL="http://localhost:$MOCK_PORT"
+      fi
+      uvp "$BACKEND" pytest "$BACKEND"
       ;;
     test-mock)
       if ready "$MOCK"; then uvp "$MOCK" pytest "$MOCK"; else skip "$MOCK"; fi
       ;;
     contract-test)
       if ! ready "$MOCK"; then skip "$MOCK"; return 0; fi
-      # Runs against the mock's test database, created on demand and reset first.
-      export MOCK_DATABASE_URL="$MOCK_TEST_DATABASE_URL" MOCK_SUPPLIER_TIMEOUT_SECONDS=0
-      uvp "$MOCK" python -c "import asyncio, os; from provider_mock.db import create_database_if_missing; asyncio.run(create_database_if_missing(os.environ['MOCK_DATABASE_URL']))"
-      uvp "$MOCK" uvicorn provider_mock.main:app --port "$MOCK_PORT" --app-dir "$MOCK" &
-      local pid=$!
+      start_test_mock 0
       # The trap removes itself so it does not fire again when later tasks return.
-      trap 'kill "${pid:-}" 2>/dev/null || true; trap - RETURN' RETURN
-      for _ in $(seq 1 30); do
-        python -c "import urllib.request; urllib.request.urlopen('http://localhost:$MOCK_PORT/healthz')" 2>/dev/null && break
-        sleep 1
-      done
-      python -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://localhost:$MOCK_PORT/_control/reset', method='POST'))"
+      trap 'stop_test_mock; trap - RETURN' RETURN
       uvp "$MOCK" schemathesis --config-file "$MOCK/schemathesis.toml" run openAPI.json --url "http://localhost:$MOCK_PORT/v1" \
         --header "Authorization: Bearer ${PROVIDER_TOKEN}"
       ;;

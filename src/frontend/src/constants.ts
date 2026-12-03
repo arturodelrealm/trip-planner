@@ -28,5 +28,27 @@ export const Currency = {
 } as const
 export type Currency = (typeof Currency)[keyof typeof Currency]
 
+export const SearchCategory = {
+  Transport: 'transport',
+  Accommodation: 'accommodation',
+  Activity: 'activity',
+} as const
+export type SearchCategory = (typeof SearchCategory)[keyof typeof SearchCategory]
+
+export const SearchStatus = {
+  Complete: 'complete',
+  Partial: 'partial',
+  Empty: 'empty',
+  Failed: 'failed',
+} as const
+export type SearchStatus = (typeof SearchStatus)[keyof typeof SearchStatus]
+
+export const SupplierWarningCode = {
+  ProviderUnavailable: 'PROVIDER_UNAVAILABLE',
+  ProviderTimeout: 'PROVIDER_TIMEOUT',
+  RateLimited: 'RATE_LIMITED',
+} as const
+export type SupplierWarningCode = (typeof SupplierWarningCode)[keyof typeof SupplierWarningCode]
+
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'

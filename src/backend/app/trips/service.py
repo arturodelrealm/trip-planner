@@ -1,5 +1,4 @@
 import uuid
-from datetime import date
 from typing import Any
 
 from fastapi import status
@@ -10,30 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.auth.security import normalize_username
 from app.core.clock import Clock
-from app.core.errors import VALIDATION_MESSAGE, AppError, ErrorCode
+from app.core.errors import AppError, ErrorCode, check_date_range, field_error
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
 from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate
 
 _UNIQUE_MEMBERSHIP = "uq_trip_members_trip_id_user_id"
-
-
-def check_date_range(starts_on: date, ends_on: date) -> None:
-    """Shared by every trip write that sets dates."""
-    if ends_on < starts_on:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            VALIDATION_MESSAGE,
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            details={
-                "fields": [
-                    {
-                        "field": "body.ends_on",
-                        "message": "The end date must be on or after the start date.",
-                    }
-                ]
-            },
-        )
 
 
 async def record_trip_change(
@@ -92,14 +73,7 @@ async def add_member(
     username = normalize_username(data.username)
     user_id = await session.scalar(select(User.id).where(User.username == username))
     if user_id is None:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            VALIDATION_MESSAGE,
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            details={
-                "fields": [{"field": "body.username", "message": "No user has this username."}]
-            },
-        )
+        raise field_error("body.username", "No user has this username.")
     # The membership is flushed before the version bump: a concurrent add of the same user
     # then waits on the unique index and is reported as a duplicate, not as a conflict.
     session.add(TripMember(trip_id=trip_id, user_id=user_id, role=data.role))
