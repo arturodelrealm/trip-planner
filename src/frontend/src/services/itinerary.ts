@@ -1,13 +1,16 @@
 import type { Currency, IssueCode, PriceBasis } from '../constants'
 import { apiFetch } from './api'
+import type { Booking } from './bookings'
 import type { Offer } from './search'
 
-/** A selected option with its last quote: an estimate, never a booking. */
+/** A selected option with its last quote (an estimate) and its booking attempts. */
 export interface ItineraryItem {
   id: string
   offer: Offer
   price_basis: PriceBasis
   quoted_at: string
+  /** Every booking attempt, newest first; the first one is the current booking. */
+  bookings: Booking[]
 }
 
 export interface ItineraryIssue {
