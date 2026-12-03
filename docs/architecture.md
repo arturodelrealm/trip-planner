@@ -97,7 +97,7 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 
 | Interface | Methods (sketch) | Implementations now | Later, without touching callers |
 |---|---|---|---|
-| `TravelProvider` | `search` and `get_offer` (built; `get_offer` snapshots an offer when it is added to the itinerary); `create_booking`, `get_booking`, `get_booking_by_reference` arrive with bookings | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
+| `TravelProvider` | `search`, `get_offer` (snapshots an offer when it is added, reviewed, or booked), `create_booking`, `get_booking`, `get_booking_by_reference`, with our own types (`BookingRequest`, `ProviderBooking`) and exceptions; the fake and the HTTP client pass one contract suite | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
 | `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
 | `DocumentRenderer` | `format`, `content_type`, `extension`, `render(snapshot) -> bytes` | HTML | PDF, Markdown |
 
@@ -155,13 +155,17 @@ Built routes, as covered route by route in `tests/test_trip_permissions.py`. Tha
 | `GET /trips/{id}/items` | 200 | 200 | 200 | 404 |
 | `POST /trips/{id}/items` | 403 | 201 | 201 | 404 |
 | `DELETE /trips/{id}/items/{item_id}` | 403 | 200 | 200 | 404 |
+| `POST /trips/{id}/items/{item_id}/booking-review` | 403 | 200 | 200 | 404 |
+| `POST /trips/{id}/bookings` | 403 | 202 | 202 | 404 |
+| `GET /trips/{id}/bookings` | 200 | 200 | 200 | 404 |
+| `GET /trips/{id}/bookings/{booking_id}` | 200 | 200 | 200 | 404 |
+| `POST /trips/{id}/bookings/{booking_id}/check` | 403 | 202 | 202 | 404 |
 
 Planned entry points, not built yet. Each must authorize through `require_trip_role` with the role shown, and its own story adds a row to the matrix test (or, for MCP tools, an equivalent per-role test):
 
 | Entry point | Minimum role | Story |
 |---|---|---|
 | Trip detail edits | editor | US-06 |
-| Booking requests | editor | US-07, US-08 |
 | Start document generation | editor | US-09 |
 | Document downloads | viewer | US-10 |
 | SSE `GET /trips/{id}/events` | viewer, re-checked while the stream is open (§13) | the SSE story |
@@ -178,9 +182,9 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app
 | `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version**, created_at | Aggregate root; `version` starts at 1 and guards all trip and itinerary edits. Check constraints: `ends_on >= starts_on`, travelers 1–20 (the provider's search bounds), budget ≥ 0 |
 | `trip_destinations` | trip_id, position, name | One or more, ordered by position; unique (trip_id, position) |
 | `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id). Deleted when a member is removed; the event log keeps the history |
-| `itinerary_items` | id, trip_id, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed. `quote_snapshot` is the provider's offer as received, keeping the schedule's local offsets that the `timestamptz` columns drop. Unique `(trip_id, offer_id)`: an offer is selected at most once. No stored position: items are always listed in schedule order (`starts_at`, then `ends_at`, as instants), served by an index on `(trip_id, starts_at)`. Hard-deleted on removal; the `item_removed` event keeps what it was. Bookings (US-07) decide how a booking keeps referring to a removed item |
-| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed`, `item_added` and `item_removed` (payload: item_id, offer_id, title, category, price) |
-| `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
+| `itinerary_items` | id, trip_id, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed. `quote_snapshot` is the provider's offer as received, keeping the schedule's local offsets that the `timestamptz` columns drop. Unique `(trip_id, offer_id)`: an offer is selected at most once. No stored position: items are always listed in schedule order (`starts_at`, then `ends_at`, as instants), served by an index on `(trip_id, starts_at)`. Hard-deleted on removal; the `item_removed` event keeps what it was. A removed item's bookings stay, with `itinerary_item_id` set null |
+| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id (null for worker events), payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed`, `item_added` and `item_removed` (payload: item_id, offer_id, title, category, price), `booking_requested` (payload: booking_id, item_id, offer_id, title, price) and `booking_status_changed` (payload: booking_id, item_id, from, to; no actor). Booking events are written at the trip's current version without bumping it (§10), so "events since version V" does not include booking events written at V |
+| `bookings` | id, trip_id, itinerary_item_id (nullable, `ON DELETE SET NULL`), intent_id, offer_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, next_check_at, created_at, updated_at | Never deleted. Unique `(trip_id, intent_id)`. A partial unique index on `itinerary_item_id WHERE status IN (submitting, unknown, pending, confirmed)` allows one active booking per item. `status` has a check constraint. `accepted_*` are written once, from the offer fetched at request time, and never updated. `next_check_at` is when the next automatic step runs; null means none is scheduled, which is when "check again" is offered. An item's current booking is its latest by `created_at` |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
 | `jobs` | id, kind, payload (jsonb, default `{}`), status, attempts (default 0), run_at, locked_until, last_error, correlation_id, created_at, updated_at, finished_at | Postgres-backed queue (§12). `status` has a check constraint; `kind` is a plain `varchar(64)` without one, so a worker that meets a kind it has no handler for (for example during a rolling deploy) records the job as `failed` instead of the insert being rejected, and a new kind needs no migration. Payloads hold ids only. Index `(status, run_at)` serves the claim. No foreign keys: payloads point into other modules and the queue stays generic. Rows are kept after they finish |
 | `search_cache` | request_hash, response (jsonb), searched_at, expires_at | Short TTL; never used for booking |
@@ -229,7 +233,7 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Calculations (`planning/`, pure functions)
 
-- **Pricing lines.** One line per itinerary item with a price basis (US-04 builds `estimate` and `expired_estimate` in `planning.itinerary.price_basis`; bookings add the others): `confirmed` (the booking's accepted price), `pending`/`unknown` (accepted price, shown as not yet confirmed), `estimate` (last quote), `expired estimate` (quote past `validUntil`).
+- **Pricing lines.** One line per itinerary item with a price basis from `planning.itinerary.price_basis`, decided by the item's current booking: `confirmed` (the booking's accepted price), `pending` (accepted price; also for `submitting`), `unknown` (accepted price, outcome not known), `estimate` (last quote; also when the current booking is `failed` or `rejected`), `expired estimate` (quote past `validUntil`). `estimated_total` still sums the quotes; the split by basis comes with US-05.
 - **Totals.** Confirmed total, outstanding estimates, projected total, budget remaining. Offer prices are already totals for the party and the whole stay or segment; nothing is multiplied by nights or travelers.
 - **Rounding.** Provider amounts have exactly two decimals, so sums are exact. Derived values (for example per-traveler display) use `ROUND_HALF_UP` to cents and are display-only.
 - **Totals (US-04).** The itinerary shows one `estimated_total`: the exact sum of the items' quoted prices, labeled as an estimate. The budget comparison and the split by price basis come with US-05.
@@ -259,19 +263,66 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Flow
 
-1. **Review.** `POST /trips/{id}/items/{item}/booking-review` fetches `GET /offers/{offerId}` live and returns current terms plus a diff against the item's quote. A changed price or revision requires explicit acceptance in the UI; an unavailable offer cannot proceed.
-2. **Request.** `POST /trips/{id}/bookings` with `{item_id, offer_id, revision, price}` and a client-generated `intent_id` (protects against double-clicks). In one transaction: insert the booking (`submitting`, new `client_reference` and `idempotency_key`) and a `submit_booking` job. **The intent is persisted before the provider is called**, so the application can never lose track of a booking the provider accepted. A partial unique index allows only one non-terminal or confirmed booking per itinerary item, so two editors cannot book the same item twice. Returns 202.
-3. **Submit (worker).** `POST /bookings` with the stored key:
-   - 201/200 → adopt `pending`/`confirmed`/`failed`.
-   - 409 `OFFER_CHANGED` / `OFFER_UNAVAILABLE` / 400 → `rejected`.
-   - 429/503 → stay `submitting`, retry with backoff (`Retry-After` respected).
-   - timeout / connection error / other 5xx → `unknown`, schedule reconcile.
-   - 409 `IDEMPOTENCY_CONFLICT` / `REFERENCE_CONFLICT` → should not happen; mark `unknown` and reconcile by reference.
-4. **Reconcile (worker).** Always starts with `GET /bookings/by-reference/{ref}` (`clientReference` is unique for the dataset's lifetime, while idempotency keys are only guaranteed for seven days):
-   - 200 → adopt the provider status.
-   - 404 → replay `POST /bookings` with the **same key and body**. The provider resolves the key before checking terms, so an earlier accepted request is returned (200). A 409 `OFFER_CHANGED` on replay therefore proves no booking exists for that key → `rejected`.
-5. **Pending.** Poll `GET /bookings/{id}` with backoff until terminal.
-6. **Exhaustion.** After N attempts the booking **stays `unknown`** with a "check again" action. It is never converted to `failed` without evidence.
+1. **Review.** `POST /trips/{id}/items/{item}/booking-review` (editor+) releases its database connection, fetches `GET /offers/{offerId}` live, and returns three things: the current offer, the item's quote, and a list of `changes` (price, revision, availability, schedule compared as instants). `requires_acceptance` is true when anything changed. `can_book` is false when the offer is unavailable or the item already has an active booking. The review writes nothing. The UI shows each change ("Price changed from X to Y") and books only when the user clicks "Book at USD Y" with the reviewed price and revision.
+2. **Request.** `POST /trips/{id}/bookings` (editor+) with `{intent_id, item_id, offer_id, revision, price}`. The client generates `intent_id` once per click on "Book", so a resent request cannot book twice.
+   - **Repeated or conflicting requests.**
+     - A known intent in this trip with the same body returns **200** with the existing booking.
+     - A known intent with a different body returns **409 `BOOKING_INTENT_CONFLICT`**.
+     - Another intent while the item has an active booking returns **409 `ITEM_HAS_ACTIVE_BOOKING`**.
+     - A mismatched `offer_id` returns 422.
+   - **Current terms.** The server releases its connection and re-fetches `GET /offers/{offerId}`.
+     - The revision and price must equal what the client accepted. Otherwise the answer is **409 `OFFER_CHANGED`**, with the current terms in `details.current`.
+     - An unavailable offer returns **409 `OFFER_UNAVAILABLE`**.
+     - A provider failure returns 503, and nothing is saved.
+     - The app does not check `valid_until` against its own clock: the provider decides when it books.
+   - **Saving the intent.**
+     - The server locks the item row. This serializes the request with a removal of the item and with a concurrent request for it.
+     - It re-checks the intent and the active booking.
+     - In **one transaction** it inserts three rows:
+       - the booking: `submitting`, a new `client_reference` and `idempotency_key`, and the fetched offer as the immutable accepted snapshot;
+       - a `submit_booking {booking_id, step: 0}` job carrying the request's `correlation_id`;
+       - a `booking_requested` event.
+     - **The intent is saved before `POST /bookings` is ever called**: only the job calls it.
+     - The request returns **202**.
+     - A concurrent duplicate that gets past these checks hits a unique index and is answered like a repeated request.
+3. **Submit (worker, `submit_booking`).** The job skips the booking unless it is still `submitting`. It sends `POST /bookings` with the **stored** key and a body built only from stored columns, then maps the answer:
+   - 201/200 → adopt `pending`/`confirmed`/`failed`; `pending` schedules the first check.
+   - 409 `OFFER_CHANGED` / `OFFER_UNAVAILABLE`, 400, 404 → `rejected` with `failure_code`.
+   - 429/503 → stay `submitting`; a follow-up `submit_booking {step + 1}` runs at `now + max(Retry-After, backoff(step))` with the same key. Running out of steps makes the booking `unknown`, never `failed`, because an earlier run lost to a crash may have reached the provider.
+   - timeout, connection error, other 5xx, an unreadable success → `unknown`, schedule a check.
+   - 409 `IDEMPOTENCY_CONFLICT` / `REFERENCE_CONFLICT` → should not happen; `unknown`, then a check by reference.
+   - 401 and unexpected errors are raised into the queue's own retries; the booking is untouched.
+4. **Check (worker, `check_booking`).** The job skips the booking unless it is `unknown` or `pending`.
+   - **Lookup.**
+     - With a provider booking id, it calls `GET /bookings/{id}`.
+     - Without one, it calls `GET /bookings/by-reference/{ref}`. A reference is the right key here: `clientReference` is unique for the dataset's lifetime, while idempotency keys are only guaranteed for seven days.
+   - **A booking body** → adopt its status.
+   - **By-reference 404** → replay `POST /bookings` with the **same key and body**.
+     - The provider resolves the key before checking terms. It therefore returns an earlier accepted booking, or creates the booking now.
+     - On replay, a 409 `OFFER_CHANGED` / `OFFER_UNAVAILABLE`, a 400 or a 404 proves no booking exists for that key → `rejected`.
+   - **No usable answer** proves nothing, and the status is kept. That covers a timeout, 429/503, an unknown outcome, a conflict, and a 404 from `GET /bookings/{id}`.
+   - While the result is `unknown` or `pending`, the next check runs at `now + max(Retry-After, backoff(step + 1))`.
+5. **Steps and exhaustion.**
+   - Each job run does one step, then enqueues the next step in the same transaction as the booking update. `Retry-After` is therefore honored exactly, and a booking has at most one follow-up job.
+   - Backoff is deterministic: `min(BOOKING_POLL_MAX_SECONDS, BOOKING_POLL_BASE_SECONDS × 2^step)`, which is 5 s doubling, capped at 300 s.
+   - After `BOOKING_MAX_CHECKS` (8) steps nothing more is scheduled. The booking **keeps its status**, with `next_check_at` null. It is never converted to `failed` without evidence.
+6. **Check again.** `POST /trips/{id}/bookings/{booking_id}/check` (editor+) works only for an `unknown` or `pending` booking with no check scheduled. It sets `next_check_at` and enqueues `check_booking {step: 0}` in one transaction, and returns 202. In any other case it returns 409 `BOOKING_CHECK_NOT_ALLOWED`.
+
+**State changes are guarded twice.**
+
+- Handlers load the booking, release the connection, and call the provider. They then lock the booking row and apply the result only if the status is still the one they started from. A stale or duplicate run changes nothing and is logged as `booking_transition_ignored`.
+- The new status comes from one pure function, `bookings.transitions.next_status`. It never leaves a terminal state and never sends `pending` back to `unknown`. It moves `unknown` only on provider evidence.
+- Handlers never write `accepted_*`.
+- Each status change writes a `booking_status_changed` event with no actor.
+
+**Outside the version guard.** Booking requests take no `expected_version`, and bookings never bump the trip version. A booking is not an itinerary edit, and status changes by the worker would otherwise turn every editor's next edit into a 409. The item row lock and the unique indexes give bookings their own concurrency control.
+
+**Reads.**
+
+- `GET /trips/{id}/bookings` lists every attempt, newest first, including those whose item was removed (`item_id: null`).
+- `GET /trips/{id}/bookings/{booking_id}` reads one booking.
+- Each itinerary item embeds its bookings, newest first; the first is the current one.
+- The UI refreshes the itinerary every 3 s while a current booking is `submitting`, or `pending`/`unknown` with a check scheduled, and stops otherwise. No SSE is needed.
 
 A new attempt after `rejected` or `failed` is a new intent with a new key and reference; earlier records stay visible. Partial results across items (one confirmed, one failed) are shown per item, with next steps.
 
@@ -321,7 +372,7 @@ Concurrent workers skip each other's rows instead of waiting, and no lock is hel
 
 **A job's `failed` status is internal.** It means the queue gave up, not that the business operation failed. It is never mapped to a domain outcome: a booking whose handler gives up stays `unknown` until the provider says otherwise.
 
-**Registry.** `build_registry(settings)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). It is empty until the booking and document handlers arrive, so today the worker polls and has nothing to run; any row in `jobs` would end `failed` as an unknown kind.
+**Registry.** `build_registry(settings, provider, clock)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). The worker process builds the `TravelProvider` from settings and closes it on exit. Kinds: `submit_booking` and `check_booking` (§10), both with the default attempt limit; the booking's own step count, not the job's attempts, decides when a booking stops being retried.
 
 ## 13. Status updates (SSE)
 
@@ -373,7 +424,7 @@ Every turn logs, under one `correlation_id`: the message, each tool call with ar
 
 - Contract models generated from `openAPI.json` (`datamodel-code-generator`); the JSON file is never edited.
 - `httpx.AsyncClient` with explicit connect/read timeouts (`PROVIDER_CONNECT_TIMEOUT_SECONDS`, `PROVIDER_READ_TIMEOUT_SECONDS`). Safe reads may retry with backoff and `Retry-After`; search does not (§9). `POST /bookings` is retried **only** by the worker, with the same key and body.
-- **Error mapping** (`app/provider/http.py`): 429 → `ProviderRateLimited` with `Retry-After` seconds (absent or not a number → none); 400 → `ProviderBadRequest`; a read or connect timeout → `ProviderTimeout`; any other non-200, an unreadable body, or a transport error → `ProviderUnavailable`. Nothing is turned into an empty result.
+- **Error mapping** (`app/provider/http.py`): 429 → `ProviderRateLimited` and 503 → `ProviderUnavailable`, both with `Retry-After` seconds (absent or not a number → none); 400 → `ProviderBadRequest`; 401 → `ProviderUnauthorized` on every operation; 404 → `ProviderNotFound`. For reads, a read or connect timeout → `ProviderTimeout`, and any other status, an unreadable body, or a transport error → `ProviderUnavailable`. For `POST /bookings`, 409 `OFFER_CHANGED` / `OFFER_UNAVAILABLE` → `ProviderOfferChanged` / `ProviderOfferUnavailable`, 409 `IDEMPOTENCY_CONFLICT` / `REFERENCE_CONFLICT` → `ProviderBookingConflict`, and anything that does not prove what happened (timeout, transport error, other 5xx, an unexpected status, or an unreadable 200/201) → `ProviderOutcomeUnknown`. Nothing is turned into an empty result, and the client never retries by itself.
 - Every provider call is logged (`provider_call`: operation, status, duration, provider `request_id`) under our `correlation_id`, which equals the `request_id` within an HTTP request; failed search groups return `provider_request_id`.
 - **Tests** reach a real mock over HTTP: the `test` task starts a dedicated mock on its own test database (`PROVIDER_TEST_BASE_URL`), and tests change behaviors through `/_control` in setup only, resetting it before and after. The stack's mock is never touched.
 
@@ -398,7 +449,8 @@ The mock is built to be **correct and small**: its value is the failure scenario
 - **Config** through environment variables (pydantic-settings) with a committed `.env.example`.
 - **Logs** are structured JSON (structlog). Every request log line carries `request_id` and `correlation_id`.
   - `request_id` reuses a well-formed incoming `X-Request-ID` or is generated, and is returned in the response header.
-  - `correlation_id` equals the request's `request_id`. It is what survives the hop into background work: `enqueue_job` stores it on the job row, and the worker restores it for the run, so every line the run logs and any job its handler enqueues carry the enqueuing request's id. Passing it on to provider calls arrives with the provider's booking handlers.
+  - `correlation_id` equals the request's `request_id`. It is what survives the hop into background work: `enqueue_job` stores it on the job row, and the worker restores it for the run, so every line the run logs and any job its handler enqueues carry the enqueuing request's id. A booking's whole chain of submit and check jobs, and "check again", carry the `correlation_id` of the request that created the booking, so every `provider_call` for it can be found by that id.
+  - Booking events: `provider_call` (operation, `client_reference` or `booking_id`, status, duration, provider `request_id`), `booking_step_applied`, `booking_transition_ignored` (a stale or duplicate result), and `booking_job_skipped` (the booking was already past the step).
   - During a run, log lines also carry `job_id`, `job_kind` and `attempt`. Job events: `job_started`, `job_succeeded`, `job_retry_scheduled` (with `error` and the next `run_at`), `job_failed` (with `error`) and `job_lease_lost`. The worker logs `worker_started`, then `worker_stopped` on a clean exit or `worker_crashed` (with the traceback) when the loop raises. Run context is cleared after each job, so nothing leaks into the next job or the idle loop.
 - **Health:** `/healthz` (liveness); `/readyz` checks the database and that migrations are at head.
 - **Shutdown:** the API drains requests and closes SSE streams. The worker runs as PID 1 in its container, where the kernel ignores SIGTERM unless the process handles it, so it installs SIGTERM and SIGINT handlers. On a signal it stops claiming, lets the current job finish (bounded by the handler timeout), disposes the database engine and exits. Compose gives it `stop_grace_period: 30s`; a job still running at SIGKILL stays `running` and is rerun after its lease expires.
@@ -435,7 +487,11 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 
 - Coarse per-trip versioning causes conflicts between unrelated edits.
 - No cross-supplier rollback (out of scope); partial outcomes are reported per item.
-- An `unknown` booking may remain unresolved while the provider is down; it is shown as such.
+- An `unknown` booking may remain unresolved while the provider is down; it is shown as such, and after `BOOKING_MAX_CHECKS` steps it waits for "check again".
+- Booking status reaches the UI by polling the itinerary every 3 s while a booking is in flight; there is no push yet (SSE is a later story).
+- Booking events do not bump the trip version, so a document deduplicated by `trip_version` (US-09) must also account for booking changes, for example by comparing the latest event id.
+- `last_provider_request_id` is recorded from provider errors only; a successful booking body carries no request id in our types.
+- No booking cancellation, payment, or refund (out of scope); a confirmed booking blocks its item's removal for good.
 - A mock fixture reset makes the provider forget bookings the application still records.
 - `/_control/*` has no authentication; it is meant for a local or test deployment of the mock only.
 - Destinations, categories, and travel rules are limited to the fixtures.
@@ -453,9 +509,8 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - An offer can be selected once per trip; two identical rooms need two offers.
 - Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment.
-- Expired and revoked session rows are not purged yet. A purge needs a periodic mechanism, which does not exist yet; it will come with the document storage sweep and pending-booking polling, and the session purge will use it.
+- Expired and revoked session rows are not purged yet. A purge needs a periodic job, which does not exist yet (booking polling is a chain of per-booking jobs, not a periodic one); it will come with the document storage sweep.
 - Job rows are never purged. Finished rows are the diagnostic trail (attempts, `last_error`, `correlation_id`); a long-lived deployment would need a retention job.
-- The production job registry is empty until the booking and document handlers arrive, so the worker currently has nothing to run.
 - Leases are timed by each worker's clock, not the database's. Skew between worker hosts can make a live lease look expired, so two handler runs of the same job can overlap; the fence still lets only one of them complete or record a failure, and external effects rely on handler idempotency. Containers on one host share its clock.
 - No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
 - `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
