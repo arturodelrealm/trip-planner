@@ -31,6 +31,18 @@ function Invoke-Node {
     Invoke-Compose @("--profile", "tools", "run", "--rm", "-T", "node-tools", "sh", "-c", "npm install --no-audit --no-fund && $Command")
 }
 
+# Control calls run inside the provider-mock container, so they need no host tools.
+function Invoke-MockControl {
+    param([string[]]$ControlArgs)
+    Invoke-Compose (@("exec", "-T", "provider-mock", "python", "-c", 'import json,sys,urllib.request as u; m,p,x=(sys.argv[1:]+[''''])[:3]; b=json.dumps({''advanceMinutes'': float(x)}).encode() if x else None; r=u.Request(''http://localhost:4010/_control/''+p, data=b, method=m, headers={''Content-Type'': ''application/json''}); print(json.dumps(json.load(u.urlopen(r)), indent=2))') + $ControlArgs)
+}
+
+function Get-Minutes {
+    param([string]$Value)
+    if ($Value -match '^[0-9]+([.][0-9]+)?$') { return $Value }
+    return "15"
+}
+
 switch ($Task) {
     "help" {
         Write-Host "Usage: make <task>  |  ./task.sh <task>  |  .\tasks.ps1 <task>"
@@ -40,6 +52,7 @@ switch ($Task) {
         Write-Host "Checks:     check (everything), contract-unchanged, format, format-check, lint,"
         Write-Host "            typecheck, lint-imports"
         Write-Host "Tests:      test, test-mock, contract-test"
+        Write-Host "Mock:       mock-state, mock-clock -Msg <minutes>, mock-clock-reset, mock-reset"
         Write-Host "Frontend:   lint-frontend, format-frontend, format-check-frontend,"
         Write-Host "            build-frontend, test-frontend"
         Write-Host "Evals:      eval (deterministic, free), eval-llm (needs LLM_API_KEY, costs money)"
@@ -59,6 +72,10 @@ switch ($Task) {
         Invoke-Python @("check-python")
         foreach ($c in @("npm run lint", "npm run format:check", "npm run build", "npm test")) { Invoke-Node $c }
     }
+    "mock-state" { Invoke-MockControl @("GET", "state") }
+    "mock-clock" { Invoke-MockControl @("POST", "clock", (Get-Minutes $Msg)) }
+    "mock-clock-reset" { Invoke-MockControl @("DELETE", "clock") }
+    "mock-reset" { Invoke-MockControl @("POST", "reset") }
     "pre-commit-install" {
         & pre-commit install
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

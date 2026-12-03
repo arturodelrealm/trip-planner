@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login and US-01 (create and return to a trip) are implemented end to end, backend and frontend. Sharing, search, itinerary, bookings, documents, the mock, and the assistant are not built yet.
+> **Status:** login and US-01 (create and return to a trip) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Sharing, search, itinerary, bookings, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -36,6 +36,7 @@ make check         # all quality checks and tests
 | API (OpenAPI docs at `/docs`) | http://localhost:8020 |
 | Liveness / readiness | `/healthz` / `/readyz` |
 | PostgreSQL | `localhost:5442` |
+| Provider mock (contract under `/v1`, Swagger at `/docs`) | http://localhost:4010 |
 
 The `migrate` service applies migrations and seeds demo data before the API starts. The frontend runs the Vite dev server and forwards `/api/*` to the API; change its host port with `FRONTEND_PORT`.
 
@@ -50,7 +51,56 @@ Local test identities created by the seed (`python -m app.seed`, idempotent). Th
 | `viewer` | `viewer-demo` | Viewer |
 | `outsider` | `outsider-demo` | None (nonparticipant: gets 404) |
 
-The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 2030-06-10 to 2030-06-13, 3 travelers, 3000.00 USD) with the memberships above. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
+The seed also creates the demo trip "Atacama and Valparaíso team trip" (San Pedro de Atacama and Valparaíso, 2031-01-10 to 2031-01-14, 3 travelers, 3000.00 USD) with the memberships above. Its destinations are in the provider mock catalog, so searches from it return offers. The seed finds the trip by name: a database seeded before this change keeps the old Lisbon trip too; `make reset` then `make up` starts clean. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
+
+## Provider mock
+
+`src/provider_mock` implements [openAPI.json](openAPI.json) under `/v1` and is the travel provider the application uses at runtime. It has its own PostgreSQL database (`provider_mock`). Send `Authorization: Bearer travel-demo-token`; `other-demo-token` is a second caller, whose bookings and keys are separate.
+
+### Sample data
+
+Fictional suppliers modeled on the kinds of companies a travel aggregator fronts in Chile. Prices and failures are made up. Location names match ignoring case and accents (`valparaiso` finds `Valparaíso`).
+
+| Destination | Time zone | Inventory |
+|---|---|---|
+| Santiago | `America/Santiago` (DST) | Hotel; origin of every transport route |
+| Valparaíso | `America/Santiago` | Two bus suppliers from Santiago, guesthouse, walking tour |
+| San Pedro de Atacama | `America/Santiago` | Flight from Santiago, lodge, two tours |
+| Puerto Natales | `America/Punta_Arenas` (UTC-3 all year) | Flight from Santiago, hotel, Torres del Paine trek |
+
+Any future dates work: each search expands the catalog into offers for the requested window and party. Prices are totals for the whole party and stay.
+
+### Reproducible behaviors
+
+| Behavior | How to see it |
+|---|---|
+| Complete search | `accommodation` in `San Pedro de Atacama` |
+| Partial search | `transport` from `Santiago` to `Valparaíso`: `ruta-sur-buses` always times out (`PROVIDER_TIMEOUT` warning), `costa-express` answers |
+| Empty search | `activity` in `Santiago` |
+| Failed search (503) | the partial search above with `providerId: ruta-sur-buses` |
+| Rate limited (429) | `POST /_control/suppliers/altiplano-lodges {"behavior": "rate_limited"}`, then search with `providerId: altiplano-lodges` |
+| Expired quote → `OFFER_CHANGED` | book more than `MOCK_QUOTE_TTL_MINUTES` (15) after the search, or advance the clock |
+| Price change → `OFFER_CHANGED` | `Adobe Lodge San Pedro`: the price rises 8% on the second `GET /offers/{id}` |
+| Sold out → `OFFER_UNAVAILABLE` | `Torres del Paine base trek`: unavailable after two `GET /offers/{id}` |
+| Pending → confirmed | flight to Puerto Natales (2 min), Moon Valley tour (1 min) |
+| Pending → failed | `Cerro Alegre Guesthouse` in Valparaíso (90 s) |
+| Declined immediately | `Stargazing with telescopes` (ends after midnight, so search a window of two days or more) |
+| Lost response → `unknown` → reconcile | `POST /_control/next-booking {"lostResponse": true}`: the next booking is committed but answered after the client times out |
+
+### Live sessions without waiting
+
+Shorten waits in `.env` (`MOCK_QUOTE_TTL_MINUTES=2`, `MOCK_PENDING_SCALE=0.1`) and restart the mock, or move its clock:
+
+```bash
+make mock-clock MSG=20    # advance 20 minutes (./task.sh mock-clock 20, .\tasks.ps1 mock-clock -Msg 20)
+make mock-clock-reset     # back to real time
+make mock-state           # clock, supplier behaviors, armed scenarios
+make mock-reset           # forget every offer, booking, key, and control change
+```
+
+Every control is also in the mock's Swagger UI under `/_control`: change an offer's price or availability, switch a supplier's behavior, force the next booking's outcome, or make the whole provider unavailable or rate limited. These endpoints are not part of the contract and the application never calls them.
+
+The generated contract models (`provider_mock/contract.py`) come from `openAPI.json` with `datamodel-codegen`; `tests/test_contract_models.py` holds the exact command and fails if the file is out of date.
 
 ### Sharing a trip
 

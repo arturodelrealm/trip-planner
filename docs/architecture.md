@@ -28,7 +28,7 @@ flowchart LR
   API --> FS
   API -- HTTP, OpenAPI contract --> MOCK[provider-mock: FastAPI]
   W -- HTTP, OpenAPI contract --> MOCK
-  MOCK <--> MDB[(SQLite volume)]
+  MOCK <--> MDB[(provider_mock database)]
   API -- assistant: MCP client over streamable HTTP --> API
   API -- LLM API --> LLM[(LLM provider)]
 ```
@@ -321,13 +321,16 @@ Every turn logs, under one `correlation_id`: the message, each tool call with ar
 
 ## 16. Provider mock
 
-- Separate FastAPI service with its own `pyproject.toml`, SQLite on a volume (survives restarts; reset is a deliberate control action).
-- **Fixtures** in YAML: 3+ suppliers, all three categories, a few destinations and origins (documented), future travel dates.
+- Separate FastAPI service with its own `pyproject.toml`. It stores its data in its **own PostgreSQL database and role** (`provider_mock`) on the shared server, created by the one-shot `provider-mock-db` service; the application never receives those credentials. Data survives restarts; reset is a deliberate control action. The schema is created in place at startup (`create_all`), not migrated, because the dataset is disposable.
+- Why PostgreSQL rather than SQLite: the idempotency guarantee depends on concurrent requests, and PostgreSQL gives row locks, advisory locks, and unique constraints that hold with any number of workers, with the same SQLAlchemy/asyncpg stack as the backend.
+- **Fixtures** in YAML (`provider_mock/fixtures/catalog.yaml`): fictional suppliers modeled on the kinds of companies a travel aggregator fronts in Chile, all three categories, four destinations with IANA time zones (`America/Santiago` observes DST, `America/Punta_Arenas` does not). Templates, not offers: each search expands matching templates into concrete offers for the requested window and party, with a deterministic id, so any future dates work.
+- **Pricing:** template rates (first traveler + each extra traveler, per night for stays) produce the offer total once, with `Decimal` and `ROUND_HALF_UP`; afterwards the stored offer row is the truth.
 - **Clock:** real time plus an offset settable through a control endpoint, so expiry scenarios are reproducible. Quotes get `validUntil = now + 15 min`; the revision is a hash of the terms, so it changes exactly when the contract says it does.
 - **Idempotency:** unique (caller, key) with a canonical-JSON body hash; booking creation runs in a serialized transaction, so concurrent identical requests produce one booking. `clientReference` is unique per caller for the dataset's lifetime.
 - **Pending bookings** resolve lazily on read once their fixture delay has passed (persisted), with no background thread.
-- **Failure scenarios** are deterministic by data (one supplier always times out, a "flaky" offer changes price on the second fetch, an offer becomes unavailable, a booking stays pending and then fails) and switchable through `/_control/*` endpoints for tests and the demo. The application never calls `/_control`.
-- **Lost response:** a scenario where the mock commits the booking and then drops the connection or delays past the client timeout, exercising `unknown` → reconcile.
+- **Failure scenarios** are deterministic by data (a bus supplier that always times out but only serves Santiago → Valparaíso, a "flaky" offer that changes price on the second fetch, an offer that sells out, bookings that stay pending and then confirm or fail, a supplier that declines immediately) and switchable through `/_control/*` endpoints for tests and live sessions. A supplier takes part in a search only where it has inventory, so a failing supplier makes only the searches it serves partial. The application never calls `/_control`.
+- **Lost response:** armed through `/_control/next-booking`; the mock commits the booking and answers after `MOCK_LOST_RESPONSE_DELAY_SECONDS` (above the client's read timeout), exercising `unknown` → reconcile.
+- **Live sessions:** `MOCK_QUOTE_TTL_MINUTES` and `MOCK_PENDING_SCALE` shorten waits; `/_control/clock` moves the mock's clock; the mock's Swagger UI (`/docs`) and the `mock-*` task-runner targets call the controls. Controls never appear in the application UI.
 - Conformance: Schemathesis against `openAPI.json`, plus behavior tests.
 
 The mock is built to be **correct and small**: its value is the failure scenarios that let tests prove the application's guarantees.
@@ -373,6 +376,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - No cross-supplier rollback (out of scope); partial outcomes are reported per item.
 - An `unknown` booking may remain unresolved while the provider is down; it is shown as such.
 - A mock fixture reset makes the provider forget bookings the application still records.
+- `/_control/*` has no authentication; it is meant for a local or test deployment of the mock only.
 - Destinations, categories, and travel rules are limited to the fixtures.
 - Trip dates in the past and duplicate destination names are accepted; the PRD does not restrict them.
 - Editing trip details arrives with US-06; until then only membership changes write to a saved trip, and their 409 `VERSION_CONFLICT` carries only `current_version`.

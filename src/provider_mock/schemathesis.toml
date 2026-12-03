@@ -1,0 +1,5 @@
+# The contract defines semantic 400s for schema-valid bodies (endsOn before startsOn,
+# unknown providerId), and unknown identifiers are 404, so those are valid answers to
+# schema-valid requests too.
+[checks.positive_data_acceptance]
+expected-statuses = ["2xx", "400", "401", "404", "409", "429", "503"]

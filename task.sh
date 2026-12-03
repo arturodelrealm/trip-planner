@@ -19,6 +19,13 @@ node() {
   compose --profile tools run --rm -T node-tools sh -c "npm install --no-audit --no-fund && $1"
 }
 
+# Control calls run inside the provider-mock container, so they need no host tools.
+mock_control() {
+  compose exec -T provider-mock python -c "import json,sys,urllib.request as u; m,p,x=(sys.argv[1:]+[''])[:3]; b=json.dumps({'advanceMinutes': float(x)}).encode() if x else None; r=u.Request('http://localhost:4010/_control/'+p, data=b, method=m, headers={'Content-Type': 'application/json'}); print(json.dumps(json.load(u.urlopen(r)), indent=2))" "$@"
+}
+
+minutes() { [[ "$1" =~ ^[0-9]+([.][0-9]+)?$ ]] && echo "$1" || echo 15; }
+
 print_help() {
   cat <<'EOF'
 Usage: make <task>  |  ./task.sh <task>  |  .\tasks.ps1 <task>
@@ -28,6 +35,7 @@ Database:   migrate, makemigration MSG='…', check-migrations
 Checks:     check (everything), contract-unchanged, format, format-check, lint,
             typecheck, lint-imports
 Tests:      test, test-mock, contract-test
+Mock:       mock-state, mock-clock MSG=<minutes>, mock-clock-reset, mock-reset
 Frontend:   lint-frontend, format-frontend, format-check-frontend,
             build-frontend, test-frontend
 Evals:      eval (deterministic, free), eval-llm (needs LLM_API_KEY, costs money)
@@ -51,6 +59,10 @@ case "$task" in
     py check-python
     for t in "npm run lint" "npm run format:check" "npm run build" "npm test"; do node "$t"; done
     ;;
+  mock-state) mock_control GET state ;;
+  mock-clock) mock_control POST clock "$(minutes "$msg")" ;;
+  mock-clock-reset) mock_control DELETE clock ;;
+  mock-reset) mock_control POST reset ;;
   pre-commit-install) pre-commit install ;;
   pre-commit-run) pre-commit run --all-files ;;
   *) py "$task" "$msg" ;;

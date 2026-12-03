@@ -29,11 +29,13 @@ DEMO_USERS = (
     ("outsider", "Oscar Outsider", "outsider-demo"),
 )
 
+# Destinations and dates match the provider mock catalog, so searches from the demo
+# trip return offers in every category.
 DEMO_TRIP = TripCreate(
-    name="Lisbon team offsite",
-    destinations=["Lisbon", "Porto"],
-    starts_on=date(2030, 6, 10),
-    ends_on=date(2030, 6, 13),
+    name="Atacama and Valparaíso team trip",
+    destinations=["San Pedro de Atacama", "Valparaíso"],
+    starts_on=date(2031, 1, 10),
+    ends_on=date(2031, 1, 14),
     travelers=3,
     budget_amount=Decimal("3000.00"),
 )
