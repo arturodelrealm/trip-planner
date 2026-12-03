@@ -21,13 +21,17 @@ async def get_current_user(
     if credentials is not None:
         user = await get_user_by_session_token(session, credentials.credentials, clock.now())
     if user is None:
-        raise AppError(
-            ErrorCode.NOT_AUTHENTICATED,
-            "Missing, expired, or revoked session token. Sign in again.",
-            status.HTTP_401_UNAUTHORIZED,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise not_authenticated()
     return user
+
+
+def not_authenticated() -> AppError:
+    return AppError(
+        ErrorCode.NOT_AUTHENTICATED,
+        "Missing, expired, or revoked session token. Sign in again.",
+        status.HTTP_401_UNAUTHORIZED,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
