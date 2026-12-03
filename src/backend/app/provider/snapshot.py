@@ -1,5 +1,6 @@
-"""The stored quote snapshot is the provider's `Offer`, kept as JSON with the schedule's
-original offsets, so it reads back exactly as it was received."""
+"""A stored offer snapshot (an item's quote, a booking's accepted offer) is the provider's
+`Offer` kept as JSON with the schedule's original offsets, so it reads back exactly as it
+was received."""
 
 from typing import Any
 

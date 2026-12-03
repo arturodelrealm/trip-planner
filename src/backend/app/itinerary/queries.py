@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.itinerary.models import ItineraryItem
-from app.itinerary.snapshot import load_offer
 from app.planning.itinerary import (
     Issue,
     PlannedItem,
@@ -18,6 +17,7 @@ from app.planning.itinerary import (
     price_basis,
 )
 from app.provider.interface import Offer
+from app.provider.snapshot import load_offer
 from app.trips.models import Trip
 
 

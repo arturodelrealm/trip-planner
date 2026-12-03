@@ -8,7 +8,6 @@ from app.core.clock import Clock
 from app.core.errors import AppError, ErrorCode
 from app.itinerary.models import ItineraryItem
 from app.itinerary.schemas import ItemCreate
-from app.itinerary.snapshot import dump_offer, load_offer
 from app.provider.interface import (
     Offer,
     ProviderError,
@@ -16,6 +15,7 @@ from app.provider.interface import (
     ProviderRateLimited,
     TravelProvider,
 )
+from app.provider.snapshot import dump_offer, load_offer
 from app.trips.constants import TripEventKind
 from app.trips.service import record_trip_change
 

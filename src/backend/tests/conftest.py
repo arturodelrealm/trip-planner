@@ -24,12 +24,12 @@ from app.auth.models import User
 from app.core.clock import get_clock
 from app.core.config import Settings
 from app.itinerary.models import ItineraryItem
-from app.itinerary.snapshot import dump_offer
 from app.jobs.models import Job
 from app.jobs.service import enqueue_job
 from app.jobs.worker import WorkerOptions
 from app.main import create_app
 from app.provider.interface import Offer
+from app.provider.snapshot import dump_offer
 from app.seed import seed_users
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripEvent, TripMember
