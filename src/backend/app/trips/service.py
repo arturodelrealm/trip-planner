@@ -49,17 +49,45 @@ async def record_trip_change(
             status.HTTP_409_CONFLICT,
             details={"current_version": current},
         )
+    _add_event(session, trip_id, new_version, kind, actor_id, payload, clock)
+    return new_version
+
+
+async def record_trip_event(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    kind: TripEventKind,
+    actor_id: uuid.UUID | None,
+    payload: dict[str, Any],
+    clock: Clock,
+) -> None:
+    """Records an event at the trip's current version, without a version check or bump,
+    for changes outside the trip's version guard (bookings). `actor_id` is None when the
+    worker records it. The caller commits."""
+    version = (await session.execute(select(Trip.version).where(Trip.id == trip_id))).scalar_one()
+    _add_event(session, trip_id, version, kind, actor_id, payload, clock)
+
+
+def _add_event(
+    session: AsyncSession,
+    trip_id: uuid.UUID,
+    trip_version: int,
+    kind: TripEventKind,
+    actor_id: uuid.UUID | None,
+    payload: dict[str, Any],
+    clock: Clock,
+) -> None:
     session.add(
         TripEvent(
             trip_id=trip_id,
-            trip_version=new_version,
+            trip_version=trip_version,
             kind=kind,
             actor_id=actor_id,
             payload=payload,
             created_at=clock.now(),
         )
     )
-    return new_version
 
 
 async def add_member(
