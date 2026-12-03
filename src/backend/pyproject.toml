@@ -6,7 +6,9 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "cachetools>=6.2.0",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.3",
     "sqlalchemy[asyncio]>=2.1.9",
@@ -16,12 +18,14 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
+    "datamodel-code-generator>=0.107.0",
     "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
     "ruff>=0.17.6",
+    "types-cachetools>=6.2.0",
 ]
 
 [build-system]
@@ -34,6 +38,8 @@ packages = ["app"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Generated from openAPI.json; a drift test keeps it equal to a fresh generation.
+extend-exclude = ["app/provider/contract.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF", "DTZ", "S"]
@@ -70,7 +76,7 @@ include_external_packages = true
 name = "app.core does not import feature modules"
 type = "forbidden"
 source_modules = ["app.core"]
-forbidden_modules = ["app.auth", "app.trips"]
+forbidden_modules = ["app.auth", "app.trips", "app.provider", "app.search"]
 
 # Queries stay read-only so MCP tools can reuse them safely.
 [[tool.importlinter.contracts]]
@@ -85,3 +91,12 @@ name = "app does not import the provider mock"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = ["provider_mock"]
+
+# Only app.provider speaks the provider's HTTP contract. Callers depend on the
+# TravelProvider interface and reach the implementation through the factory. An allow-list
+# of importers, so modules added later are covered too.
+[[tool.importlinter.contracts]]
+name = "only app.provider imports httpx, the contract models, and the HTTP implementation"
+type = "protected"
+protected_modules = ["httpx", "app.provider.contract", "app.provider.http"]
+allowed_importers = ["app.provider"]

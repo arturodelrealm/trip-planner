@@ -1,0 +1,214 @@
+"""The HTTP provider maps every provider answer, and every missing answer, to our types and
+exceptions. Behavior comes from the real mock; `respx` covers answers the mock never gives."""
+
+import json
+from collections.abc import AsyncIterator
+from datetime import date
+
+import httpx
+import pytest
+import respx
+
+from app.core.config import Settings
+from app.provider.factory import build_travel_provider
+from app.provider.http import HttpTravelProvider
+from app.provider.interface import (
+    Category,
+    ProviderBadRequest,
+    ProviderRateLimited,
+    ProviderTimeout,
+    ProviderUnavailable,
+    SearchQuery,
+    TravelProvider,
+)
+from tests.conftest import PROVIDER_TEST_BASE_URL, PROVIDER_TOKEN, TEST_DATABASE_URL, make_settings
+
+ACCOMMODATION = SearchQuery(
+    category=Category.ACCOMMODATION,
+    destination="San Pedro de Atacama",
+    starts_on=date(2031, 1, 10),
+    ends_on=date(2031, 1, 14),
+    travelers=3,
+)
+# ruta-sur-buses serves this route and answers only after the mock's supplier timeout (1 s).
+SLOW_TRANSPORT = SearchQuery(
+    category=Category.TRANSPORT,
+    destination="Valparaíso",
+    origin="Santiago",
+    starts_on=date(2031, 1, 10),
+    ends_on=date(2031, 1, 14),
+    travelers=3,
+)
+FAKE_BASE_URL = "http://provider.test/v1"
+
+
+@pytest.fixture
+async def provider() -> AsyncIterator[TravelProvider]:
+    built, close = build_travel_provider(make_settings(TEST_DATABASE_URL))
+    yield built
+    await close()
+
+
+async def test_prices_are_the_provider_amounts_unchanged() -> None:
+    """Offer prices are totals; nothing is multiplied by nights or travelers, or rounded."""
+    async with httpx.AsyncClient(
+        base_url=f"{PROVIDER_TEST_BASE_URL}/v1",
+        headers={"Authorization": f"Bearer {PROVIDER_TOKEN}"},
+    ) as raw_client:
+        raw = await raw_client.post(
+            "/offers/search",
+            json={
+                "category": "accommodation",
+                "destination": ACCOMMODATION.destination,
+                "startsOn": "2031-01-10",
+                "endsOn": "2031-01-14",
+                "travelers": 3,
+            },
+        )
+        outcome = await HttpTravelProvider(raw_client).search(ACCOMMODATION)
+
+    raw_prices = {offer["id"]: offer["price"]["amount"] for offer in raw.json()["offers"]}
+    assert raw_prices
+    assert {offer.id: str(offer.price) for offer in outcome.offers} == raw_prices
+
+
+async def test_read_timeout_raises_provider_timeout(mock_control: object) -> None:
+    provider, close = build_travel_provider(
+        make_settings(TEST_DATABASE_URL, provider_read_timeout_seconds=0.2)
+    )
+    try:
+        with pytest.raises(ProviderTimeout):
+            await provider.search(SLOW_TRANSPORT)
+    finally:
+        await close()
+
+
+async def test_unreachable_provider_raises_unavailable() -> None:
+    settings = make_settings(TEST_DATABASE_URL, provider_base_url="http://127.0.0.1:9/v1")
+    provider, close = build_travel_provider(settings)
+    try:
+        with pytest.raises(ProviderUnavailable):
+            await provider.search(ACCOMMODATION)
+    finally:
+        await close()
+
+
+def test_settings_select_the_http_provider_with_explicit_timeouts() -> None:
+    settings = make_settings(
+        TEST_DATABASE_URL,
+        provider_connect_timeout_seconds=1.5,
+        provider_read_timeout_seconds=4,
+    )
+    provider, _ = build_travel_provider(settings)
+
+    assert isinstance(provider, HttpTravelProvider)
+    timeout = provider._client.timeout
+    assert (timeout.connect, timeout.read) == (1.5, 4)
+
+
+def test_an_unknown_provider_setting_is_refused_at_startup() -> None:
+    with pytest.raises(ValueError, match="travel_provider"):
+        Settings(travel_provider="carrier-pigeon")  # type: ignore[arg-type]
+
+
+@pytest.fixture
+async def fake_http() -> AsyncIterator[tuple[respx.MockRouter, HttpTravelProvider]]:
+    with respx.mock(base_url=FAKE_BASE_URL, assert_all_called=False) as router:
+        async with httpx.AsyncClient(base_url=FAKE_BASE_URL) as client:
+            yield router, HttpTravelProvider(client)
+
+
+def _error(code: str) -> dict[str, str]:
+    return {"code": code, "message": "Provider message.", "requestId": "req-123"}
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [
+        (b"7", 7),
+        (None, None),
+        (b"soon", None),
+        # Header bytes are read as Latin-1, so this arrives as "²": a digit int() cannot parse.
+        ("²".encode("latin-1"), None),
+        (b"Wed, 21 Oct 2031 07:28:00 GMT", None),
+    ],
+)
+async def test_rate_limit_keeps_retry_after_seconds_only_when_given(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+    retry_after: bytes | None,
+    expected: int | None,
+) -> None:
+    router, provider = fake_http
+    headers = {b"Retry-After": retry_after} if retry_after is not None else {}
+    router.post("/offers/search").respond(429, json=_error("RATE_LIMITED"), headers=headers)
+
+    with pytest.raises(ProviderRateLimited) as raised:
+        await provider.search(ACCOMMODATION)
+
+    assert raised.value.retry_after == expected
+    assert raised.value.request_id == "req-123"
+
+
+async def test_bad_request_is_its_own_error(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+) -> None:
+    router, provider = fake_http
+    router.post("/offers/search").respond(400, json=_error("BAD_REQUEST"))
+
+    with pytest.raises(ProviderBadRequest) as raised:
+        await provider.search(ACCOMMODATION)
+
+    assert raised.value.request_id == "req-123"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(502, text="<html>Bad gateway</html>"),
+        httpx.Response(200, json={"offers": "not a list"}),
+        httpx.Response(401, json=_error("UNAUTHORIZED")),
+    ],
+    ids=["non-json-502", "unreadable-200", "unauthorized"],
+)
+async def test_unexpected_answers_raise_unavailable_never_an_empty_result(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider], response: httpx.Response
+) -> None:
+    router, provider = fake_http
+    router.post("/offers/search").mock(return_value=response)
+
+    with pytest.raises(ProviderUnavailable):
+        await provider.search(ACCOMMODATION)
+
+
+async def test_undecodable_body_raises_unavailable(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+) -> None:
+    router, provider = fake_http
+    # A lazy stream, so the body is decoded only when the client reads it.
+    router.post("/offers/search").respond(
+        200, stream=httpx.ByteStream(b"not gzip"), headers={"Content-Encoding": "gzip"}
+    )
+
+    with pytest.raises(ProviderUnavailable):
+        await provider.search(ACCOMMODATION)
+
+
+async def test_request_body_follows_the_contract(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+) -> None:
+    router, provider = fake_http
+    route = router.post("/offers/search").respond(
+        200,
+        json={"offers": [], "partial": False, "warnings": [], "searchedAt": "2031-01-01T00:00:00Z"},
+    )
+
+    await provider.search(ACCOMMODATION)
+
+    # Optional properties are omitted, never sent as null: the provider rejects null.
+    assert json.loads(route.calls.last.request.read()) == {
+        "category": "accommodation",
+        "destination": "San Pedro de Atacama",
+        "startsOn": "2031-01-10",
+        "endsOn": "2031-01-14",
+        "travelers": 3,
+    }

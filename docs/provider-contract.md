@@ -71,3 +71,7 @@ Search warnings per supplier: `PROVIDER_UNAVAILABLE`, `PROVIDER_TIMEOUT`, `RATE_
 | Schema-valid but semantically invalid search (`endsOn` before `startsOn`, unknown `providerId`) | 400 `BAD_REQUEST`, as the operation describes |
 | "Case-insensitive matching" of location names | Accents are ignored as well (`Valparaiso` finds `Valparaíso`), a superset of what the contract requires |
 | Text containing NUL characters | 400 `BAD_REQUEST`; such identifiers can never match a stored record |
+| `Retry-After` format | The contract sends seconds. Our client keeps a non-negative integer and treats any other value (absent, an HTTP date, text) as no hint |
+| Search 400 | The application validates requests before calling, so a 400 means our bug or an input we did not anticipate: reported as a `failed` search group and logged, never as an empty result |
+| Retrying a failed search | Not done automatically: 429 and 503 are shown as a `failed` search with `retry_after`; the user decides when to search again |
+| Transport origin | Trips store none; the application's search request carries an optional `origin`, required for transport |

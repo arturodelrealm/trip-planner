@@ -24,7 +24,9 @@ async def request_context_middleware(
     incoming = request.headers.get(REQUEST_ID_HEADER, "")
     request_id = incoming if _VALID_REQUEST_ID.match(incoming) else uuid.uuid4().hex
     request.state.request_id = request_id
-    structlog.contextvars.bind_contextvars(request_id=request_id)
+    # Jobs will carry their own correlation id; within a request it is the request id, so
+    # provider calls made for the request log under the same id.
+    structlog.contextvars.bind_contextvars(request_id=request_id, correlation_id=request_id)
     started = time.perf_counter()
     try:
         response = await call_next(request)
@@ -38,4 +40,4 @@ async def request_context_middleware(
         )
         return response
     finally:
-        structlog.contextvars.unbind_contextvars("request_id")
+        structlog.contextvars.unbind_contextvars("request_id", "correlation_id")

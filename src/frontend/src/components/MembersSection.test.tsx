@@ -52,7 +52,7 @@ describe('MembersSection', () => {
         'Vera Viewer (viewer)viewer',
       ])
       expect(screen.queryByRole('form', { name: 'Add a member' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+      expect(list.queryByRole('combobox')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument()
     },
   )
