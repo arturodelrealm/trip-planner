@@ -101,6 +101,28 @@ TRIP_ROUTES = [
         200,
         lambda ids: {"item_id": ids["item_id"], "params": {"expected_version": 1}},
     ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/items/{item_id}/booking-review",
+        TripRole.EDITOR,
+        200,
+        lambda ids: {"item_id": ids["item_id"]},
+    ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/bookings",
+        TripRole.EDITOR,
+        202,
+        lambda ids: {
+            "json": {
+                "intent_id": str(uuid.uuid4()),
+                "item_id": ids["item_id"],
+                "offer_id": SAVED_OFFER.id,
+                "revision": SAVED_OFFER.revision,
+                "price": str(SAVED_OFFER.price),
+            }
+        },
+    ),
 ]
 
 

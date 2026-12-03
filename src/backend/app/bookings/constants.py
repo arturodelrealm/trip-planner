@@ -38,3 +38,12 @@ class BookingOutcome(StrEnum):
     UNCERTAIN = "uncertain"
     # The provider asked to retry later (429/503 on submit); nothing was created.
     RETRY_LATER = "retry_later"
+
+
+class ReviewField(StrEnum):
+    """A term of the item's quote that the live offer no longer matches."""
+
+    PRICE = "price"
+    REVISION = "revision"
+    AVAILABILITY = "availability"
+    SCHEDULE = "schedule"

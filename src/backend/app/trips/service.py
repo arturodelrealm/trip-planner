@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.auth.security import normalize_username
 from app.core.clock import Clock
+from app.core.db import constraint_name
 from app.core.errors import AppError, ErrorCode, check_date_range, field_error
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
@@ -108,7 +109,7 @@ async def add_member(
     try:
         await session.flush()
     except IntegrityError as exc:
-        if _constraint_name(exc) != _UNIQUE_MEMBERSHIP:
+        if constraint_name(exc) != _UNIQUE_MEMBERSHIP:
             raise
         raise AppError(
             ErrorCode.ALREADY_MEMBER,
@@ -206,11 +207,6 @@ async def _changeable_member(
             status.HTTP_409_CONFLICT,
         )
     return member, username
-
-
-def _constraint_name(exc: IntegrityError) -> str | None:
-    # asyncpg's own exception, which carries the constraint name, is the DBAPI error's cause.
-    return getattr(exc.orig.__cause__, "constraint_name", None) if exc.orig else None
 
 
 async def create_trip(

@@ -1,0 +1,68 @@
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Response, status
+
+from app.bookings import queries, service
+from app.bookings.schemas import BookingCreate, BookingOut, BookingReviewOut
+from app.core.clock import ClockDep
+from app.core.db import SessionDep
+from app.core.errors import ErrorResponse
+from app.provider.factory import TravelProviderDep
+from app.trips.constants import TripRole
+from app.trips.dependencies import TripAccess, require_trip_role
+
+router = APIRouter(prefix="/trips/{trip_id}", tags=["bookings"])
+
+EditorAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.EDITOR))]
+
+
+def _errors(*codes: int) -> dict[int | str, dict[str, Any]]:
+    return {code: {"model": ErrorResponse} for code in codes}
+
+
+@router.post(
+    "/items/{item_id}/booking-review",
+    responses=_errors(401, 403, 404, 503),
+)
+async def review_booking(
+    item_id: uuid.UUID,
+    access: EditorAccess,
+    session: SessionDep,
+    provider: TravelProviderDep,
+    clock: ClockDep,
+) -> BookingReviewOut:
+    return BookingReviewOut.model_validate(
+        await queries.review_booking(
+            session, trip_id=access.trip_id, item_id=item_id, provider=provider, clock=clock
+        )
+    )
+
+
+@router.post(
+    "/bookings",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_errors(401, 403, 404, 409, 422, 503)
+    | {200: {"model": BookingOut, "description": "The booking this intent already created."}},
+)
+async def request_booking(
+    body: BookingCreate,
+    response: Response,
+    access: EditorAccess,
+    session: SessionDep,
+    provider: TravelProviderDep,
+    clock: ClockDep,
+) -> BookingOut:
+    """Accepted, not booked: the provider's outcome arrives later through the booking's
+    status."""
+    booking, created = await service.request_booking(
+        session,
+        trip_id=access.trip_id,
+        actor_id=access.user.id,
+        data=body,
+        provider=provider,
+        clock=clock,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return BookingOut.model_validate(booking)

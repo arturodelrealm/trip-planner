@@ -8,13 +8,8 @@ from app.core.clock import Clock
 from app.core.errors import AppError, ErrorCode
 from app.itinerary.models import ItineraryItem
 from app.itinerary.schemas import ItemCreate
-from app.provider.interface import (
-    Offer,
-    ProviderError,
-    ProviderNotFound,
-    ProviderRateLimited,
-    TravelProvider,
-)
+from app.provider.interface import Offer, TravelProvider
+from app.provider.offers import current_offer
 from app.provider.snapshot import dump_offer, load_offer
 from app.trips.constants import TripEventKind
 from app.trips.service import record_trip_change
@@ -34,7 +29,12 @@ async def add_item(
     # Give the connection back to the pool before waiting on the provider; nothing is
     # locked or written until the provider has answered.
     await session.rollback()
-    offer = await _current_offer(provider, data.offer_id)
+    offer = await current_offer(
+        provider,
+        data.offer_id,
+        unavailable_message="The provider could not confirm this option's current terms, so "
+        "it was not added. Try again shortly.",
+    )
     if not offer.available:
         raise AppError(
             ErrorCode.OFFER_UNAVAILABLE,
@@ -112,28 +112,6 @@ async def remove_item(
     )
     await session.delete(item)
     await session.commit()
-
-
-async def _current_offer(provider: TravelProvider, offer_id: str) -> Offer:
-    try:
-        return await provider.get_offer(offer_id)
-    except ProviderNotFound as exc:
-        raise AppError(
-            ErrorCode.OFFER_NOT_FOUND,
-            "The provider no longer offers this option.",
-            status.HTTP_404_NOT_FOUND,
-            details={"provider_request_id": exc.request_id},
-        ) from exc
-    except ProviderError as exc:
-        retry_after = exc.retry_after if isinstance(exc, ProviderRateLimited) else None
-        raise AppError(
-            ErrorCode.PROVIDER_UNAVAILABLE,
-            "The provider could not confirm this option's current terms, so it was not "
-            "added. Try again shortly.",
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            details={"provider_request_id": exc.request_id},
-            headers={"Retry-After": str(retry_after)} if retry_after is not None else None,
-        ) from exc
 
 
 def _event_payload(item_id: uuid.UUID, offer: Offer) -> dict[str, str]:

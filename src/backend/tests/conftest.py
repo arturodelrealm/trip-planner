@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.all_models import Base
 from app.auth.models import User
+from app.bookings.constants import BookingStatus
+from app.bookings.models import Booking
 from app.core.clock import get_clock
 from app.core.config import Settings
 from app.itinerary.models import ItineraryItem
@@ -286,6 +288,52 @@ async def insert_item(
     db_session.add(item)
     await db_session.commit()
     return str(item.id)
+
+
+async def insert_booking(
+    db_session: AsyncSession,
+    trip_id: str,
+    item_id: str,
+    offer: Offer,
+    status: BookingStatus,
+    created_at: datetime,
+) -> str:
+    """Stores a booking of the item directly, without a request or job, to set up a test."""
+    unique = uuid.uuid4().hex
+    booking = Booking(
+        trip_id=uuid.UUID(trip_id),
+        itinerary_item_id=uuid.UUID(item_id),
+        intent_id=uuid.uuid4(),
+        offer_id=offer.id,
+        client_reference=f"ref-{unique}",
+        idempotency_key=f"key-{unique}",
+        accepted_offer=dump_offer(offer),
+        accepted_price=offer.price,
+        accepted_revision=offer.revision,
+        status=status,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    db_session.add(booking)
+    await db_session.commit()
+    return str(booking.id)
+
+
+@dataclass(frozen=True)
+class RowCounts:
+    bookings: int
+    jobs: int
+    trip_events: int
+
+
+async def row_counts(app: FastAPI) -> RowCounts:
+    """Counted in a fresh session, so only committed rows are seen."""
+    async with app.state.sessionmaker() as fresh:
+        return RowCounts(
+            bookings=await fresh.scalar(select(func.count()).select_from(Booking)) or 0,
+            jobs=await fresh.scalar(select(func.count()).select_from(Job)) or 0,
+            trip_events=await fresh.scalar(select(func.count()).select_from(TripEvent)) or 0,
+        )
 
 
 async def wait_until_blocked(db_session: AsyncSession, count: int) -> None:
