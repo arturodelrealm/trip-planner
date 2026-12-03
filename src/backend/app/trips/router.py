@@ -9,7 +9,7 @@ from app.core.errors import ErrorResponse
 from app.trips import queries, service
 from app.trips.constants import TripRole
 from app.trips.dependencies import TripAccess, require_trip_role, trip_not_found
-from app.trips.schemas import TripCreate, TripOut
+from app.trips.schemas import TripCreate, TripMembersOut, TripOut
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -45,3 +45,14 @@ async def get_trip(
     if view is None:
         raise trip_not_found()
     return TripOut.model_validate(view)
+
+
+@router.get(
+    "/{trip_id}/members",
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+async def list_members(
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.VIEWER))],
+    session: SessionDep,
+) -> TripMembersOut:
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))

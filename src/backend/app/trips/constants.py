@@ -7,9 +7,12 @@ class TripRole(StrEnum):
     EDITOR = "editor"
     ORGANIZER = "organizer"
 
+    @property
+    def rank(self) -> int:
+        return list(TripRole).index(self)
+
     def at_least(self, minimum: "TripRole") -> bool:
-        members = list(TripRole)
-        return members.index(self) >= members.index(minimum)
+        return self.rank >= minimum.rank
 
 
 class TripEventKind(StrEnum):

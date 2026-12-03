@@ -1,5 +1,7 @@
 import os
+import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,14 +11,17 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.all_models import Base
+from app.auth.models import User
 from app.core.clock import get_clock
 from app.core.config import Settings
 from app.main import create_app
 from app.seed import seed_users
+from app.trips.constants import TripRole
+from app.trips.models import TripMember
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get(
@@ -95,6 +100,35 @@ async def login_token(client: httpx.AsyncClient, username: str, password: str) -
 async def auth_headers(client: httpx.AsyncClient, username: str) -> dict[str, str]:
     """Signs in a demo user (password `<username>-demo`) and returns bearer headers."""
     return {"Authorization": f"Bearer {await login_token(client, username, f'{username}-demo')}"}
+
+
+@dataclass(frozen=True)
+class SharedTrip:
+    """A trip the organizer created, shared with `editor` and `viewer`; `outsider` has no
+    membership."""
+
+    id: str
+    user_ids: dict[str, str]
+
+
+@pytest.fixture
+async def shared_trip(
+    demo_users: None, client: httpx.AsyncClient, db_session: AsyncSession
+) -> SharedTrip:
+    response = await client.post(
+        "/trips", json=trip_payload(), headers=await auth_headers(client, "organizer")
+    )
+    assert response.status_code == 201, response.text
+    trip_id = response.json()["id"]
+    users = {user.username: user.id for user in await db_session.scalars(select(User))}
+    db_session.add_all(
+        [
+            TripMember(trip_id=uuid.UUID(trip_id), user_id=users["editor"], role=TripRole.EDITOR),
+            TripMember(trip_id=uuid.UUID(trip_id), user_id=users["viewer"], role=TripRole.VIEWER),
+        ]
+    )
+    await db_session.commit()
+    return SharedTrip(id=trip_id, user_ids={name: str(user_id) for name, user_id in users.items()})
 
 
 def trip_payload(**overrides: Any) -> dict[str, Any]:

@@ -22,6 +22,22 @@ class TripCreate(BaseModel):
     budget_amount: Annotated[MoneyAmount, Field(ge=0)]
 
 
+class MemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: uuid.UUID
+    username: str
+    display_name: str
+    role: TripRole
+
+
+class TripMembersOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    trip_version: int
+    members: list[MemberOut]
+
+
 class TripOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
