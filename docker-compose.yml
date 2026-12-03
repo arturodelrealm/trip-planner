@@ -46,6 +46,7 @@ services:
     command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173"]
     environment:
       API_PROXY_TARGET: http://api:8000
+      VITE_USE_POLLING: "true"
     ports:
       - "${FRONTEND_PORT:-5183}:5173"
     volumes:

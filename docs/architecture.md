@@ -349,7 +349,7 @@ The mock is built to be **correct and small**: its value is the failure scenario
 - **Logs** are structured JSON with `request_id` and `correlation_id`, propagated from request → job → provider call.
 - **Health:** `/healthz` (liveness); `/readyz` checks the database and that migrations are at head.
 - **Shutdown:** the API drains requests and closes SSE streams; the worker stops claiming jobs and finishes or abandons the current one (its lease expires).
-- **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data. The frontend is the Vite dev server on host port 5183 (`FRONTEND_PORT`).
+- **Local run:** `docker compose up` (postgres, migrate step, api, worker, provider-mock, frontend), with seed data. The frontend is the Vite dev server on host port 5183 (`FRONTEND_PORT`). It polls for file changes (`VITE_USE_POLLING`), because file events from a Windows or macOS host do not cross the bind mount; a natively run dev server keeps native events.
 - **Proposed deployment:** the same images on a container platform, managed Postgres, and object storage for documents (the storage module has a single local implementation today; S3 is the documented swap).
 
 ## 17a. Frontend
