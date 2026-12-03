@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 import { ErrorCode } from '../constants'
 import { Paths } from '../routes'
-import { tripFixture } from '../test/fixtures'
-import { mockFetch, renderApp, signedIn } from '../test/render'
+import { membersFixture, tripFixture } from '../test/fixtures'
+import { mockApi, mockFetch, renderApp, signedIn } from '../test/render'
 
 async function fillForm() {
   await userEvent.type(screen.getByLabelText('Trip name'), 'Lisbon team offsite')
@@ -57,7 +57,11 @@ describe('NewTripPage', () => {
   it('sends the values as entered, with the budget as a string', async () => {
     signedIn()
     const created = tripFixture()
-    const fetchMock = mockFetch({ status: 201, body: created }, { status: 200, body: created })
+    const fetchMock = mockApi({
+      'POST /api/trips': [{ status: 201, body: created }],
+      [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
+      [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
+    })
     renderApp(Paths.newTrip)
 
     await fillForm()
@@ -77,7 +81,11 @@ describe('NewTripPage', () => {
   it('opens the saved trip after the backend confirms it', async () => {
     signedIn()
     const created = tripFixture({ budget_amount: '3000.00' })
-    mockFetch({ status: 201, body: created }, { status: 200, body: created })
+    mockApi({
+      'POST /api/trips': [{ status: 201, body: created }],
+      [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
+      [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
+    })
     renderApp(Paths.newTrip)
 
     await fillForm()

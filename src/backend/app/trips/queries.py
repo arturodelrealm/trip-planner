@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
 from app.trips.constants import TripRole
 from app.trips.models import Trip, TripDestination, TripMember
 
@@ -25,6 +26,38 @@ class TripView:
     version: int
     role: TripRole
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class MemberView:
+    user_id: uuid.UUID
+    username: str
+    display_name: str
+    role: TripRole
+
+
+@dataclass(frozen=True)
+class TripMembersView:
+    trip_version: int
+    members: list[MemberView]
+
+
+async def list_members(session: AsyncSession, trip_id: uuid.UUID) -> TripMembersView:
+    """Members ordered from the highest role down, then by username. Callers authorize
+    first; the trip must exist."""
+    version = (
+        await session.execute(
+            select(Trip.version).where(Trip.id == trip_id).execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    rows = await session.execute(
+        select(User.id, User.username, User.display_name, TripMember.role)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == trip_id)
+    )
+    members = [MemberView(*row) for row in rows]
+    members.sort(key=lambda member: (-member.role.rank, member.username))
+    return TripMembersView(trip_version=version, members=members)
 
 
 async def get_member_role(

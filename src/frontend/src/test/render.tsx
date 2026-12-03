@@ -49,17 +49,39 @@ export function requestTo(fetchMock: ReturnType<typeof mockFetch>, url: string):
   return call[1] ?? {}
 }
 
+type StubResponse = { status: number; body?: unknown }
+
+function jsonResponse({ status, body }: StubResponse): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+/**
+ * Stubs `fetch` with responses keyed by `"METHOD /api/path"` (query string excluded), for
+ * pages that make several requests in no fixed order. Each key answers its queued
+ * responses in turn and repeats the last one; an unexpected request fails the test. A
+ * queued promise holds its response until the test resolves it.
+ */
+export function mockApi(routes: Record<string, (StubResponse | Promise<StubResponse>)[]>) {
+  const served: Record<string, number> = {}
+  const fetchMock = vi.fn<typeof fetch>((input, init) => {
+    const key = `${init?.method ?? 'GET'} ${String(input).split('?')[0]}`
+    const queue = routes[key]
+    if (queue === undefined) throw new Error(`Unexpected request: ${key}`)
+    const index = Math.min(served[key] ?? 0, queue.length - 1)
+    served[key] = (served[key] ?? 0) + 1
+    return Promise.resolve(queue[index]).then(jsonResponse)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
 /** Stubs `fetch` with queued JSON responses and returns the mock for assertions. */
-export function mockFetch(...responses: { status: number; body?: unknown }[]) {
+export function mockFetch(...responses: StubResponse[]) {
   const fetchMock = vi.fn<typeof fetch>()
-  for (const { status, body } of responses) {
-    fetchMock.mockResolvedValueOnce(
-      new Response(body === undefined ? null : JSON.stringify(body), {
-        status,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    )
-  }
+  for (const response of responses) fetchMock.mockResolvedValueOnce(jsonResponse(response))
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }

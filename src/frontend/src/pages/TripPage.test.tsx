@@ -15,7 +15,11 @@ describe('TripPage', () => {
       role: TripRole.Editor,
       version: 4,
     })
-    const fetchMock = mockFetch({ status: 200, body: trip })
+    // An empty member list keeps the list items on the page to the destinations.
+    const fetchMock = mockFetch(
+      { status: 200, body: trip },
+      { status: 200, body: { trip_version: 4, members: [] } },
+    )
     renderApp(Paths.trip(trip.id))
 
     expect(await screen.findByRole('heading', { name: trip.name })).toBeInTheDocument()

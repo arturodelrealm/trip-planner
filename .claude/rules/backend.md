@@ -10,7 +10,7 @@ Full reference: [AGENTS.md](../../AGENTS.md).
 ## Patterns
 
 - Routers are thin: Pydantic input, `Depends` for session and auth, one service or query call, error mapping
-- Every trip-scoped route depends on `require_trip_role(trip_id, min_role)`; nonparticipants get 404
+- Every trip-scoped route depends on `require_trip_role(min_role)` (it reads `trip_id` from the path); nonparticipants get 404
 - Writes take `expected_version` and bump `trips.version` in the same transaction, with a `trip_events` row
 - Domain errors: `AppError(ErrorCode.X, message, status_code)`; never return ad hoc dicts
 - Async everywhere for I/O; `httpx.AsyncClient` with explicit timeouts

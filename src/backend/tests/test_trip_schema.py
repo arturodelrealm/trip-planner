@@ -12,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.trips.constants import TripRole
-from app.trips.models import Trip, TripMember
+from app.trips.constants import TripEventKind, TripRole
+from app.trips.models import Trip, TripEvent, TripMember
 from tests.conftest import FrozenClock
 
 pytestmark = pytest.mark.usefixtures("demo_users")
@@ -94,4 +94,34 @@ async def test_database_rejects_an_unknown_role(
                 "VALUES (:id, :trip_id, :user_id, 'admin')"
             ),
             {"id": uuid.uuid4(), "trip_id": trip.id, "user_id": user_id},
+        )
+
+
+async def test_database_accepts_every_event_kind_and_rejects_others(
+    db_session: AsyncSession, clock: FrozenClock
+) -> None:
+    trip = _trip(clock)
+    db_session.add(trip)
+    await db_session.flush()
+    actor_id = await _organizer_id(db_session)
+    db_session.add_all(
+        TripEvent(
+            trip_id=trip.id,
+            trip_version=1,
+            kind=kind,
+            actor_id=actor_id,
+            payload={},
+            created_at=clock.now(),
+        )
+        for kind in TripEventKind
+    )
+    await db_session.commit()
+
+    with pytest.raises(IntegrityError):
+        await db_session.execute(
+            text(
+                "INSERT INTO trip_events (trip_id, trip_version, kind, actor_id, payload, "
+                "created_at) VALUES (:trip_id, 1, 'trip_deleted', :actor_id, '{}', now())"
+            ),
+            {"trip_id": trip.id, "actor_id": actor_id},
         )

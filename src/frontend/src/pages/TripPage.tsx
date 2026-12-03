@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router'
 
+import { MembersSection } from '../components/MembersSection'
 import { useTrip } from '../hooks/useTrips'
 import { formatMoney } from '../lib/money'
 import { Paths } from '../routes'
@@ -48,6 +49,7 @@ export function TripPage() {
         <dt>Saved version</dt>
         <dd>{data.version}</dd>
       </dl>
+      <MembersSection tripId={data.id} role={data.role} />
       <Link to={Paths.trips}>Back to your trips</Link>
     </>
   )

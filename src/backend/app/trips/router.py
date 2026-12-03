@@ -1,6 +1,7 @@
-from typing import Annotated
+import uuid
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.auth.dependencies import CurrentUserDep
 from app.core.clock import ClockDep
@@ -9,7 +10,7 @@ from app.core.errors import ErrorResponse
 from app.trips import queries, service
 from app.trips.constants import TripRole
 from app.trips.dependencies import TripAccess, require_trip_role, trip_not_found
-from app.trips.schemas import TripCreate, TripOut
+from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate, TripMembersOut, TripOut
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -45,3 +46,73 @@ async def get_trip(
     if view is None:
         raise trip_not_found()
     return TripOut.model_validate(view)
+
+
+@router.get(
+    "/{trip_id}/members",
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+async def list_members(
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.VIEWER))],
+    session: SessionDep,
+) -> TripMembersOut:
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
+
+
+_MEMBER_WRITE_ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)
+}
+
+
+@router.post(
+    "/{trip_id}/members", status_code=status.HTTP_201_CREATED, responses=_MEMBER_WRITE_ERRORS
+)
+async def add_member(
+    body: MemberCreate,
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.ORGANIZER))],
+    session: SessionDep,
+    clock: ClockDep,
+) -> TripMembersOut:
+    await service.add_member(
+        session, trip_id=access.trip_id, actor_id=access.user.id, data=body, clock=clock
+    )
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
+
+
+@router.patch("/{trip_id}/members/{user_id}", responses=_MEMBER_WRITE_ERRORS)
+async def change_member_role(
+    user_id: uuid.UUID,
+    body: MemberUpdate,
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.ORGANIZER))],
+    session: SessionDep,
+    clock: ClockDep,
+) -> TripMembersOut:
+    await service.change_member_role(
+        session,
+        trip_id=access.trip_id,
+        actor_id=access.user.id,
+        user_id=user_id,
+        data=body,
+        clock=clock,
+    )
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
+
+
+# Returns the new member list instead of 204: the client needs the new trip version.
+@router.delete("/{trip_id}/members/{user_id}", responses=_MEMBER_WRITE_ERRORS)
+async def remove_member(
+    user_id: uuid.UUID,
+    expected_version: Annotated[int, Query(ge=1)],
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.ORGANIZER))],
+    session: SessionDep,
+    clock: ClockDep,
+) -> TripMembersOut:
+    await service.remove_member(
+        session,
+        trip_id=access.trip_id,
+        actor_id=access.user.id,
+        user_id=user_id,
+        expected_version=expected_version,
+        clock=clock,
+    )
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
