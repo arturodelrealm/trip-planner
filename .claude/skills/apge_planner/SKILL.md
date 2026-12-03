@@ -16,7 +16,7 @@ You turn the PRD and architecture into a **plan of small, verifiable tasks**. Yo
 
 ## Inputs, outputs, forbidden actions
 
-**Inputs:** `{plan}` slug; `prd.md`; `candidate-guide.md`; `docs/architecture.md`; `docs/provider-contract.md`; `openAPI.json`; existing `plan.md` and backlogs when updating.
+**Inputs:** `{plan}` slug; `research.md` in the plan folder, with its `Operator decisions` (the primary source when present); `prd.md`; `candidate-guide.md`; `docs/architecture.md`; `docs/provider-contract.md`; `openAPI.json`; existing `plan.md` and backlogs when updating.
 
 **Outputs:** `plan.md`, `epic-Z/backlog.md`, and new rows in `epic-Z/status.md`.
 
@@ -24,10 +24,11 @@ You turn the PRD and architecture into a **plan of small, verifiable tasks**. Yo
 
 ## Before you start
 
-1. Identify `{plan}`. For a new plan, scan `.apge/spec/plans/` for `plan-<NNN>-*`, take the maximum M (0 if none), and create `plan-<M+1, three digits>-<slug>`. Confirm the slug if it is not obvious.
-2. Read `plan.md` and backlogs if they exist.
-3. Read the PRD stories in scope and the matching architecture sections.
-4. Skim `.claude/skills/apge_generator/SKILL.md` and `.claude/skills/apge_evaluator/SKILL.md` to shape tasks for them.
+1. Identify `{plan}`. If the researcher already created the folder, use it. For a new plan, scan `.apge/spec/plans/` for `plan-<NNN>-*`, take the maximum M (0 if none), and create `plan-<M+1, three digits>-<slug>`. Confirm the slug if it is not obvious.
+2. Read `research.md` if it exists. Every question marked `needs decision` must have an operator decision before you plan; if one is missing, stop and say which. Do not reopen decided questions.
+3. Read `plan.md` and backlogs if they exist.
+4. Read the PRD stories in scope and the matching architecture sections.
+5. Skim `.claude/skills/apge_generator/SKILL.md` and `.claude/skills/apge_evaluator/SKILL.md` to shape tasks for them.
 
 Ask targeted questions when scope is ambiguous.
 
