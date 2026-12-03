@@ -4,7 +4,7 @@ follow-up job that continues the chain. The worker commits these writes with the
 completion, so a run that loses its lease leaves nothing behind and is simply run again."""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 import structlog
@@ -35,6 +35,7 @@ from app.provider.interface import (
     ProviderOfferUnavailable,
     ProviderOutcomeUnknown,
     ProviderRateLimited,
+    ProviderTimeout,
     ProviderUnavailable,
     TravelProvider,
 )
@@ -147,14 +148,18 @@ async def _submit(
             request_id=exc.request_id,
             follow_up=_first_check(clock, settings),
         )
+    adopted = _adopted(created)
+    if created.status == ProviderBookingStatus.PENDING:
+        return replace(adopted, follow_up=_first_check(clock, settings))
+    return adopted
+
+
+def _adopted(found: ProviderBooking) -> StepResult:
     return StepResult(
-        _PROVIDER_OUTCOME[created.status],
-        provider_booking=created,
-        failure_code=created.failure_code,
-        failure_message=created.failure_message,
-        follow_up=_first_check(clock, settings)
-        if created.status == ProviderBookingStatus.PENDING
-        else None,
+        _PROVIDER_OUTCOME[found.status],
+        provider_booking=found,
+        failure_code=found.failure_code,
+        failure_message=found.failure_message,
     )
 
 
@@ -169,6 +174,75 @@ def _rejected(code: RejectionCode, exc: ProviderError) -> StepResult:
 
 def _first_check(clock: Clock, settings: Settings) -> FollowUp:
     return FollowUp(JobKind.CHECK_BOOKING, 0, clock.now() + booking_backoff(0, settings))
+
+
+_CHECKABLE = frozenset({BookingStatus.UNKNOWN, BookingStatus.PENDING})
+
+
+async def check_booking(
+    session: AsyncSession,
+    job: ClaimedJob,
+    *,
+    provider: TravelProvider,
+    clock: Clock,
+    settings: Settings,
+) -> None:
+    """Asks the provider what happened to an `unknown` booking, or whether a `pending` one has
+    settled, and schedules the next check while it stays unresolved. Running out of checks
+    keeps the status: without provider evidence, uncertainty is never turned into an outcome."""
+    booking_id = uuid.UUID(job.payload["booking_id"])
+    step = int(job.payload["step"])
+    booking = await session.get(Booking, booking_id, populate_existing=True)
+    # Submission owns a `submitting` booking; a terminal one is settled for good.
+    if booking is None or booking.status not in _CHECKABLE:
+        logger.info("booking_job_skipped", booking_id=str(booking_id))
+        return
+    seen = BookingStatus(booking.status)
+    request = booking_request(booking)
+    provider_booking_id = booking.provider_booking_id
+    await session.rollback()
+    result, retry_after = await _check(provider, request, provider_booking_id)
+    if step + 1 < settings.booking_max_checks:
+        delay = max(timedelta(seconds=retry_after or 0), booking_backoff(step + 1, settings))
+        result = replace(
+            result, follow_up=FollowUp(JobKind.CHECK_BOOKING, step + 1, clock.now() + delay)
+        )
+    await apply_step(session, job, booking_id, seen, result, clock=clock)
+
+
+async def _check(
+    provider: TravelProvider, request: BookingRequest, provider_booking_id: str | None
+) -> tuple[StepResult, int | None]:
+    """Returns what the provider proved and, when it asked for it, how long to wait."""
+    try:
+        if provider_booking_id is not None:
+            return _adopted(await provider.get_booking(provider_booking_id)), None
+        try:
+            return _adopted(await provider.get_booking_by_reference(request.client_reference)), None
+        except ProviderNotFound:
+            pass
+        # A 404 by reference is not proof that nothing exists. The provider resolves the key
+        # before the terms, so replaying the stored request returns the booking if it exists
+        # and otherwise creates it now; a terms error then proves nothing was ever created.
+        try:
+            return _adopted(await provider.create_booking(request)), None
+        except ProviderOfferChanged as exc:
+            return _rejected(RejectionCode.OFFER_CHANGED, exc), None
+        except ProviderOfferUnavailable as exc:
+            return _rejected(RejectionCode.OFFER_UNAVAILABLE, exc), None
+        except ProviderBadRequest as exc:
+            return _rejected(RejectionCode.BAD_REQUEST, exc), None
+        except ProviderNotFound as exc:
+            return _rejected(RejectionCode.OFFER_NOT_FOUND, exc), None
+    except (ProviderRateLimited, ProviderUnavailable) as exc:
+        return StepResult(BookingOutcome.UNCERTAIN, request_id=exc.request_id), exc.retry_after
+    except (
+        ProviderTimeout,
+        ProviderNotFound,
+        ProviderOutcomeUnknown,
+        ProviderBookingConflict,
+    ) as exc:
+        return StepResult(BookingOutcome.UNCERTAIN, request_id=exc.request_id), None
 
 
 async def apply_step(

@@ -527,12 +527,12 @@ async def test_a_result_that_arrives_after_another_run_moved_the_booking_is_igno
     assert job.status == JobStatus.SUCCEEDED
 
 
-def test_the_production_registry_handles_booking_submission(
+def test_the_production_registry_handles_booking_submission_and_checks(
     settings: Settings, clock: FrozenClock
 ) -> None:
     registry = build_registry(settings, FakeTravelProvider(), clock)
 
-    assert set(registry) == {JobKind.SUBMIT_BOOKING}
+    assert set(registry) == {JobKind.SUBMIT_BOOKING, JobKind.CHECK_BOOKING}
 
 
 @pytest.mark.parametrize("crash", [False, True], ids=["stopped", "crashed"])

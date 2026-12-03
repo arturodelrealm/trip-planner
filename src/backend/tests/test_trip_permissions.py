@@ -140,6 +140,14 @@ TRIP_ROUTES = [
         200,
         lambda ids: {"booking_id": ids["booking_id"]},
     ),
+    # The fixture booking is `unknown` with no check scheduled, so "check again" is allowed.
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/bookings/{booking_id}/check",
+        TripRole.EDITOR,
+        202,
+        lambda ids: {"booking_id": ids["booking_id"]},
+    ),
 ]
 
 

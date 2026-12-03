@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from functools import partial
 
-from app.bookings.handlers import submit_booking
+from app.bookings.handlers import check_booking, submit_booking
 from app.core.clock import Clock
 from app.core.config import Settings
 from app.jobs.constants import JobKind
@@ -17,5 +17,8 @@ def build_registry(
     return {
         JobKind.SUBMIT_BOOKING: Registration(
             handler=partial(submit_booking, provider=provider, clock=clock, settings=settings)
+        ),
+        JobKind.CHECK_BOOKING: Registration(
+            handler=partial(check_booking, provider=provider, clock=clock, settings=settings)
         ),
     }

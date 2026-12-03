@@ -85,3 +85,19 @@ async def get_booking(
     return BookingOut.model_validate(
         await queries.get_trip_booking(session, access.trip_id, booking_id)
     )
+
+
+@router.post(
+    "/bookings/{booking_id}/check",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_errors(401, 403, 404, 409),
+)
+async def check_booking_again(
+    booking_id: uuid.UUID, access: EditorAccess, session: SessionDep, clock: ClockDep
+) -> BookingOut:
+    """Accepted: the booking's status shows the outcome once the check has run."""
+    return BookingOut.model_validate(
+        await service.check_booking_again(
+            session, trip_id=access.trip_id, booking_id=booking_id, clock=clock
+        )
+    )

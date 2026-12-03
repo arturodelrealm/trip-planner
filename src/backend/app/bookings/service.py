@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bookings.constants import BookingStatus
 from app.bookings.models import Booking
-from app.bookings.queries import get_trip_item, has_active_booking, item_not_found
+from app.bookings.queries import (
+    get_trip_booking,
+    get_trip_item,
+    has_active_booking,
+    item_not_found,
+)
 from app.bookings.schemas import BookingCreate
 from app.core.clock import Clock
 from app.core.db import constraint_name
@@ -156,6 +161,42 @@ async def request_booking(
     )
     await session.commit()
     return booking, True
+
+
+async def check_booking_again(
+    session: AsyncSession, *, trip_id: uuid.UUID, booking_id: uuid.UUID, clock: Clock
+) -> Booking:
+    """Queues a new reconciliation for an unresolved booking that has no check scheduled,
+    typically one whose automatic checks ran out."""
+    await get_trip_booking(session, trip_id, booking_id)
+    booking = (
+        await session.execute(
+            select(Booking)
+            .where(Booking.id == booking_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    unresolved = booking.status in (BookingStatus.UNKNOWN, BookingStatus.PENDING)
+    if not unresolved or booking.next_check_at is not None:
+        raise AppError(
+            ErrorCode.BOOKING_CHECK_NOT_ALLOWED,
+            "This booking is already settled or a check is already scheduled.",
+            status.HTTP_409_CONFLICT,
+        )
+    now = clock.now()
+    booking.next_check_at = now
+    booking.updated_at = now
+    await enqueue_job(
+        session,
+        JobKind.CHECK_BOOKING,
+        {"booking_id": str(booking.id), "step": 0},
+        clock=clock,
+        run_at=now,
+        correlation_id=booking.correlation_id,
+    )
+    await session.commit()
+    return booking
 
 
 async def _existing_intent(
