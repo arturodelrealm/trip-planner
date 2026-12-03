@@ -52,6 +52,10 @@ Local test identities created by the seed (`python -m app.seed`, idempotent). Th
 
 The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 2030-06-10 to 2030-06-13, 3 travelers, 3000.00 USD) with the memberships above. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
 
+### Sharing a trip
+
+On the trip page, the organizer sees a members section with an add form. They type a username and choose viewer or editor access, can switch a member between viewer and editor, and can remove a member. Other members see the list only. For example, sign in as `organizer`, add `outsider` as a viewer to the demo trip, then sign in as `outsider`: the trip is now listed, and its member controls are hidden. The server enforces the same rules on every request: viewers and editors get 403 for membership changes, and a removed member gets 404 on their next request. The organizer's own membership cannot be changed, and there is no user directory, so you need to know the username. The full permission matrix is in [architecture §5](docs/architecture.md#permission-matrix).
+
 ## Tests and evaluations
 
 | Command | What it proves |

@@ -113,6 +113,37 @@ Enforced with `import-linter` in `make check`:
 - Creating a trip (`POST /trips`) needs only a session; the creator becomes its `organizer` in the same transaction.
 - The assistant calls `/mcp` with the **acting user's** token; a trip id alone grants nothing.
 
+### Membership (US-02)
+
+- The organizer adds an existing user by **username**, normalized the same way as at login, and grants `viewer` or `editor`. There is no user directory: the organizer must know the username. An unknown username is a 422 on `body.username`, so an organizer can learn whether a username exists.
+- `organizer` cannot be granted, and the organizer's own membership cannot be changed or removed (409 `ORGANIZER_MEMBERSHIP_LOCKED`). Each trip therefore keeps exactly its creator as organizer, and no request can leave it without one.
+- The organizer switches members between `viewer` and `editor` and removes members. Removal deletes the `trip_members` row; the `member_removed` event keeps the history. Because `require_trip_role` reads the role from the database on every request (it is never cached in the session or token), a removed or demoted member is refused on their next request.
+- Every membership change is a versioned trip write (§8): it sends `expected_version`, bumps the trip version and writes one `trip_events` row in the same transaction. Writes return the member list as read back after commit, with the new `trip_version`.
+- Errors: 409 `ALREADY_MEMBER` (the user is already on the trip, including the organizer adding themself), 404 `MEMBER_NOT_FOUND` (the target user is not a member), 409 `ORGANIZER_MEMBERSHIP_LOCKED`, 409 `VERSION_CONFLICT`. Concurrent adds of the same user give one 201 and one `ALREADY_MEMBER`: the membership is inserted before the version bump, so the second insert waits on the unique index.
+
+### Permission matrix
+
+Built routes, as covered route by route in `tests/test_trip_permissions.py`. That test fails when a trip-scoped route has no row there. Every row below goes through `require_trip_role`; without a session every route returns 401.
+
+| Route | Viewer | Editor | Organizer | Nonparticipant |
+|---|---|---|---|---|
+| `GET /trips/{id}` | 200 | 200 | 200 | 404 |
+| `GET /trips/{id}/members` | 200 | 200 | 200 | 404 |
+| `POST /trips/{id}/members` | 403 | 403 | 201 | 404 |
+| `PATCH /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
+| `DELETE /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
+
+Planned entry points, not built yet. Each must authorize through `require_trip_role` with the role shown, and its own story adds a row to the matrix test (or, for MCP tools, an equivalent per-role test):
+
+| Entry point | Minimum role | Story |
+|---|---|---|
+| Trip and itinerary edits | editor | US-04, US-06 |
+| Booking requests | editor | US-07, US-08 |
+| Start document generation | editor | US-09 |
+| Document downloads | viewer | US-10 |
+| SSE `GET /trips/{id}/events` | viewer, re-checked while the stream is open (§13) | the SSE story |
+| MCP tools | viewer, via `get_member_role` for the acting user | US-11, US-12 |
+
 ## 6. Data model
 
 All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app/core/money.py` (`MoneyNumeric` for columns, `MoneyAmount` for Pydantic, serialized as a two-decimal string; `Currency.USD`). All timestamps are `timestamptz`. UUID primary keys. Schema changes go through Alembic.
@@ -123,9 +154,9 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app
 | `sessions` | id, user_id, token_hash (unique), expires_at, revoked_at | Opaque login sessions |
 | `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version**, created_at | Aggregate root; `version` starts at 1 and guards all trip and itinerary edits. Check constraints: `ends_on >= starts_on`, travelers 1–20 (the provider's search bounds), budget ≥ 0 |
 | `trip_destinations` | trip_id, position, name | One or more, ordered by position; unique (trip_id, position) |
-| `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id) |
+| `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id). Deleted when a member is removed; the event log keeps the history |
 | `itinerary_items` | id, trip_id, position, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed |
-| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. `trip_created` is written with the trip at version 1 |
+| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed` |
 | `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
 | `jobs` | id, kind, payload, status, run_at, attempts, locked_until, last_error | Postgres-backed queue |
@@ -151,6 +182,7 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 - Every itinerary or trip mutation sends `expected_version`.
 - In one transaction: `UPDATE trips SET version = version + 1 WHERE id = :id AND version = :expected`; if zero rows → **409 `VERSION_CONFLICT`** with the current trip and the `trip_events` since the client's version ("Ana removed the hotel at v12").
 - The change, the version bump, and the `trip_events` row commit together. The client knows its change was saved only when it receives the new version.
+- `trips.service.record_trip_change` implements the check, the bump and the event, and every trip write reuses it. Membership writes (US-02) are the first users. It runs **before** the write touches any other row a concurrent writer could change, so writers queue on the trip row and the loser gets a 409 instead of an error from a row the winner already changed. Until US-06, the 409 body carries only `details.current_version`; US-06 adds the events since the client's version.
 - Coarse granularity (one version per trip) is a deliberate simplification: more conflicts, but no partial merges that could break consistency. Resolution is "reload, review what changed, reapply".
 
 ## 8a. Validation (US-01)
@@ -238,6 +270,7 @@ A new attempt after `rejected` or `failed` is a new intent with a new key and re
 ## 13. Status updates (SSE)
 
 - `GET /trips/{id}/events` (viewer+) streams `{event_id, trip_version, kind, entity_id}` from `trip_events`, with `Last-Event-ID` resume.
+- Authorization is checked at connect **and** while the stream is open: a member removed during the stream must stop receiving events (membership is revocable since US-02).
 - Events are **hints**. On (re)connect, the client refetches the trip snapshot over REST, so a missed event never leaves stale state.
 - The worker writes `trip_events` rows too; `api` replicas read them (polling or `LISTEN/NOTIFY`), so updates work across processes.
 
@@ -342,7 +375,10 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - A mock fixture reset makes the provider forget bookings the application still records.
 - Destinations, categories, and travel rules are limited to the fixtures.
 - Trip dates in the past and duplicate destination names are accepted; the PRD does not restrict them.
-- Editing a trip (`expected_version`, 409 `VERSION_CONFLICT`) arrives with US-06; until then a saved trip cannot be changed. Memberships other than the creator's exist only through the seed until US-02.
+- Editing trip details arrives with US-06; until then only membership changes write to a saved trip, and their 409 `VERSION_CONFLICT` carries only `current_version`.
+- One organizer per trip, fixed at creation: no co-organizers, no ownership transfer, and members cannot leave a trip on their own.
+- No user directory: an organizer adds people by username, which they must already know, and can learn whether a username exists.
+- Membership changes bump the coarse trip version, so they can conflict with unrelated trip edits.
 - The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
 
@@ -355,3 +391,4 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 | 3 | LLM vendor and model | **Open** until the assistant is built; vendor swappable behind `LLMClient` (§4). Also open: cost budget for model-backed evaluations |
 | 4 | Identities | **Decided:** minimal login form with seeded users and opaque sessions; no email or registration (§5) |
 | 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |
+| 6 | Sharing | **Decided:** organizer grants viewer or editor by username; organizer membership locked; membership changes are versioned trip writes (§5) |
