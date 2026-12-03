@@ -14,6 +14,9 @@ class TripRole(StrEnum):
 
 class TripEventKind(StrEnum):
     TRIP_CREATED = "trip_created"
+    MEMBER_ADDED = "member_added"
+    MEMBER_ROLE_CHANGED = "member_role_changed"
+    MEMBER_REMOVED = "member_removed"
 
 
 # Bounds shared with the provider contract (SearchRequest.travelers), so a saved trip
