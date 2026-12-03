@@ -4,6 +4,7 @@ here: `test_every_trip_scoped_route_is_in_the_matrix` fails until it does."""
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import httpx
@@ -13,8 +14,11 @@ from fastapi.routing import iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ErrorCode
+from app.provider.factory import get_travel_provider
+from app.provider.interface import Category, SearchQuery
 from app.trips.constants import TripRole
-from tests.conftest import SharedTrip, auth_headers, trip_state
+from tests.conftest import FrozenClock, SharedTrip, auth_headers, insert_item, trip_state
+from tests.fake_provider import FakeTravelProvider, make_offer
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,17 @@ class TripRoute:
 
 def _no_request(_: dict[str, str]) -> dict[str, Any]:
     return {}
+
+
+_QUERY = SearchQuery(
+    category=Category.ACTIVITY,
+    destination="Lisbon",
+    starts_on=date(2030, 6, 11),
+    ends_on=date(2030, 6, 11),
+    travelers=3,
+)
+SAVED_OFFER = make_offer(_QUERY, offer_id="saved-offer")
+NEW_OFFER = make_offer(_QUERY, offer_id="new-offer")
 
 
 TRIP_ROUTES = [
@@ -71,7 +86,42 @@ TRIP_ROUTES = [
         200,
         lambda _: {"json": {"category": "accommodation"}},
     ),
+    TripRoute("GET", "/trips/{trip_id}/items", TripRole.VIEWER, 200, _no_request),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/items",
+        TripRole.EDITOR,
+        201,
+        lambda _: {"json": {"offer_id": NEW_OFFER.id, "expected_version": 1}},
+    ),
+    TripRoute(
+        "PUT",
+        "/trips/{trip_id}/items/order",
+        TripRole.EDITOR,
+        200,
+        lambda ids: {"json": {"item_ids": [ids["item_id"]], "expected_version": 1}},
+    ),
+    TripRoute(
+        "DELETE",
+        "/trips/{trip_id}/items/{item_id}",
+        TripRole.EDITOR,
+        200,
+        lambda ids: {"item_id": ids["item_id"], "params": {"expected_version": 1}},
+    ),
 ]
+
+
+@pytest.fixture
+async def ids(
+    app: FastAPI, db_session: AsyncSession, shared_trip: SharedTrip, clock: FrozenClock
+) -> dict[str, str]:
+    """User ids of the shared trip, plus an item already in its itinerary. Routes that reach
+    the provider get a fake that knows both offers."""
+    fake = FakeTravelProvider(offers={offer.id: offer for offer in (SAVED_OFFER, NEW_OFFER)})
+    app.dependency_overrides[get_travel_provider] = lambda: fake
+    item_id = await insert_item(db_session, shared_trip.id, SAVED_OFFER, 0, clock.now())
+    return shared_trip.user_ids | {"item_id": item_id}
+
 
 ROLE_OF = {"organizer": TripRole.ORGANIZER, "editor": TripRole.EDITOR, "viewer": TripRole.VIEWER}
 
@@ -84,7 +134,11 @@ async def _call(
     headers: dict[str, str],
 ) -> httpx.Response:
     request = route.request(users)
-    path = route.path.format(trip_id=trip_id, user_id=request.pop("user_id", ""))
+    path = route.path.format(
+        trip_id=trip_id,
+        user_id=request.pop("user_id", ""),
+        item_id=request.pop("item_id", ""),
+    )
     return await client.request(route.method, path, headers=headers, **request)
 
 
@@ -98,17 +152,18 @@ async def test_trip_route_permissions(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     shared_trip: SharedTrip,
+    ids: dict[str, str],
     route: TripRoute,
     username: str,
 ) -> None:
     headers = await auth_headers(client, username)
     before = await trip_state(db_session, shared_trip.id)
 
-    response = await _call(client, route, shared_trip.id, shared_trip.user_ids, headers)
+    response = await _call(client, route, shared_trip.id, ids, headers)
 
     role = ROLE_OF.get(username)
     if role is None:
-        unknown = await _call(client, route, str(uuid.uuid4()), shared_trip.user_ids, headers)
+        unknown = await _call(client, route, str(uuid.uuid4()), ids, headers)
         assert response.status_code == unknown.status_code == 404, response.text
         assert response.json() | {"request_id": ""} == unknown.json() | {"request_id": ""}
     elif role.at_least(route.min_role):
@@ -123,11 +178,15 @@ async def test_trip_route_permissions(
 
 @pytest.mark.parametrize("route", TRIP_ROUTES, ids=_route_id)
 async def test_trip_routes_require_authentication(
-    client: httpx.AsyncClient, db_session: AsyncSession, shared_trip: SharedTrip, route: TripRoute
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    ids: dict[str, str],
+    route: TripRoute,
 ) -> None:
     before = await trip_state(db_session, shared_trip.id)
 
-    response = await _call(client, route, shared_trip.id, shared_trip.user_ids, headers={})
+    response = await _call(client, route, shared_trip.id, ids, headers={})
 
     assert response.status_code == 401
     assert response.json()["code"] == ErrorCode.NOT_AUTHENTICATED

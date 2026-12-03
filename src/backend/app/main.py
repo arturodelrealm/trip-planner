@@ -10,6 +10,7 @@ from app.core.errors import register_exception_handlers
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.request_context import request_context_middleware
+from app.itinerary.router import router as itinerary_router
 from app.provider.factory import build_travel_provider
 from app.search.cache import SearchCache
 from app.search.router import router as search_router
@@ -42,4 +43,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(trips_router)
     app.include_router(search_router)
+    app.include_router(itinerary_router)
     return app

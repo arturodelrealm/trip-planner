@@ -98,6 +98,10 @@ class ProviderBadRequest(ProviderError):
     pass
 
 
+class ProviderNotFound(ProviderError):
+    """The provider has no offer with the requested id."""
+
+
 class ProviderRateLimited(ProviderError):
     def __init__(
         self, message: str, request_id: str | None = None, retry_after: int | None = None
@@ -109,4 +113,9 @@ class ProviderRateLimited(ProviderError):
 class TravelProvider(Protocol):
     async def search(self, query: SearchQuery) -> SearchOutcome:
         """Raises a `ProviderError` subclass when no supplier answered."""
+        ...
+
+    async def get_offer(self, offer_id: str) -> Offer:
+        """The offer's current terms, which may be unavailable or changed since a search.
+        Raises `ProviderNotFound` for an unknown id, another `ProviderError` otherwise."""
         ...

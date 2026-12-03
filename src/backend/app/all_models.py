@@ -2,7 +2,8 @@
 
 from app.auth import models as auth_models
 from app.core.db import Base
+from app.itinerary import models as itinerary_models
 from app.jobs import models as jobs_models
 from app.trips import models as trips_models
 
-__all__ = ["Base", "auth_models", "jobs_models", "trips_models"]
+__all__ = ["Base", "auth_models", "itinerary_models", "jobs_models", "trips_models"]

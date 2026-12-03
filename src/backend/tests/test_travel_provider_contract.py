@@ -12,6 +12,7 @@ import pytest
 from app.provider.factory import build_travel_provider
 from app.provider.interface import (
     Category,
+    ProviderNotFound,
     ProviderRateLimited,
     ProviderUnavailable,
     SearchQuery,
@@ -155,3 +156,23 @@ async def test_rate_limited_search_raises_with_retry_after(harness: Harness) -> 
 
     assert raised.value.retry_after is not None and raised.value.retry_after > 0
     assert raised.value.request_id
+
+
+async def test_get_offer_returns_the_current_terms_of_a_searched_offer(harness: Harness) -> None:
+    query = await harness.arrange(Scenario.COMPLETE)
+    searched = (await harness.provider.search(query)).offers[0]
+
+    offer = await harness.provider.get_offer(searched.id)
+
+    assert offer.id == searched.id
+    assert offer.category == searched.category
+    assert offer.travelers == query.travelers
+    assert isinstance(offer.price, Decimal)
+    assert offer.starts_at.tzinfo is not None
+    assert offer.valid_until.tzinfo is not None
+    assert offer.revision
+
+
+async def test_get_offer_for_an_unknown_id_raises_not_found(harness: Harness) -> None:
+    with pytest.raises(ProviderNotFound):
+        await harness.provider.get_offer("no-such-offer")

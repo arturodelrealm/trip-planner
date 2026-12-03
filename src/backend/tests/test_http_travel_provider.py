@@ -15,6 +15,7 @@ from app.provider.http import HttpTravelProvider
 from app.provider.interface import (
     Category,
     ProviderBadRequest,
+    ProviderNotFound,
     ProviderRateLimited,
     ProviderTimeout,
     ProviderUnavailable,
@@ -212,3 +213,26 @@ async def test_request_body_follows_the_contract(
         "endsOn": "2031-01-14",
         "travelers": 3,
     }
+
+
+async def test_get_offer_sends_the_id_as_one_encoded_path_segment(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+) -> None:
+    router, provider = fake_http
+    route = router.get(url__regex=r".*").respond(404, json=_error("NOT_FOUND"))
+
+    with pytest.raises(ProviderNotFound) as raised:
+        await provider.get_offer("../bookings/x?y")
+
+    assert route.calls.last.request.url.raw_path == b"/v1/offers/..%2Fbookings%2Fx%3Fy"
+    assert raised.value.request_id == "req-123"
+
+
+async def test_get_offer_maps_an_unavailable_provider(
+    fake_http: tuple[respx.MockRouter, HttpTravelProvider],
+) -> None:
+    router, provider = fake_http
+    router.get("/offers/abc").respond(503, json=_error("SERVICE_UNAVAILABLE"))
+
+    with pytest.raises(ProviderUnavailable):
+        await provider.get_offer("abc")
