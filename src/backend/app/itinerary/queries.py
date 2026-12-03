@@ -1,0 +1,86 @@
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.itinerary.models import ItineraryItem
+from app.itinerary.snapshot import load_offer
+from app.planning.itinerary import (
+    Issue,
+    PlannedItem,
+    PriceBasis,
+    TripFacts,
+    estimated_total,
+    itinerary_issues,
+    price_basis,
+)
+from app.provider.interface import Offer
+from app.trips.models import Trip
+
+
+@dataclass(frozen=True)
+class ItemView:
+    id: uuid.UUID
+    offer: Offer
+    price_basis: PriceBasis
+    quoted_at: datetime
+
+
+@dataclass(frozen=True)
+class ItineraryView:
+    trip_version: int
+    items: list[ItemView]
+    issues: list[Issue]
+    estimated_total: Decimal
+
+
+async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime) -> ItineraryView:
+    """Items in schedule order (start, then end, as instants), with their price basis and
+    the itinerary's issues as of `now`. Callers authorize first; the trip must exist."""
+    trip = (
+        await session.execute(
+            select(Trip).where(Trip.id == trip_id).execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    rows = (
+        await session.scalars(
+            select(ItineraryItem)
+            .where(ItineraryItem.trip_id == trip_id)
+            .order_by(ItineraryItem.starts_at, ItineraryItem.ends_at, ItineraryItem.id)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    offers = [load_offer(row.quote_snapshot) for row in rows]
+    planned = [_planned(row.id, offer) for row, offer in zip(rows, offers, strict=True)]
+    facts = TripFacts(starts_on=trip.starts_on, ends_on=trip.ends_on, travelers=trip.travelers)
+    return ItineraryView(
+        trip_version=trip.version,
+        items=[
+            ItemView(
+                id=row.id,
+                offer=offer,
+                price_basis=price_basis(item, now),
+                quoted_at=row.quoted_at,
+            )
+            for row, offer, item in zip(rows, offers, planned, strict=True)
+        ],
+        issues=itinerary_issues(facts, planned, now),
+        estimated_total=estimated_total(planned),
+    )
+
+
+def _planned(item_id: uuid.UUID, offer: Offer) -> PlannedItem:
+    return PlannedItem(
+        id=item_id,
+        title=offer.title,
+        category=offer.category,
+        starts_at=offer.starts_at,
+        ends_at=offer.ends_at,
+        travelers=offer.travelers,
+        available=offer.available,
+        price=offer.price,
+        valid_until=offer.valid_until,
+    )

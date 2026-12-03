@@ -23,10 +23,13 @@ from app.all_models import Base
 from app.auth.models import User
 from app.core.clock import get_clock
 from app.core.config import Settings
+from app.itinerary.models import ItineraryItem
+from app.itinerary.snapshot import dump_offer
 from app.jobs.models import Job
 from app.jobs.service import enqueue_job
 from app.jobs.worker import WorkerOptions
 from app.main import create_app
+from app.provider.interface import Offer
 from app.seed import seed_users
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripEvent, TripMember
@@ -231,6 +234,8 @@ class TripState:
     version: int
     roles: dict[str, TripRole]
     events: list[tuple[TripEventKind, int, dict[str, Any]]]
+    # Offer ids of the itinerary, in schedule order.
+    items: list[str]
 
 
 async def trip_state(db_session: AsyncSession, trip_id: str) -> TripState:
@@ -249,11 +254,38 @@ async def trip_state(db_session: AsyncSession, trip_id: str) -> TripState:
         .where(TripEvent.trip_id == trip_uuid)
         .order_by(TripEvent.id)
     )
+    items = await db_session.scalars(
+        select(ItineraryItem.offer_id)
+        .where(ItineraryItem.trip_id == trip_uuid)
+        .order_by(ItineraryItem.starts_at, ItineraryItem.ends_at, ItineraryItem.id)
+    )
     return TripState(
         version=version,
         roles={username: role for username, role in roles},
         events=[(kind, trip_version, payload) for kind, trip_version, payload in events],
+        items=list(items),
     )
+
+
+async def insert_item(
+    db_session: AsyncSession, trip_id: str, offer: Offer, quoted_at: datetime
+) -> str:
+    """Stores an itinerary item directly, without a version bump, to set up a test."""
+    item = ItineraryItem(
+        trip_id=uuid.UUID(trip_id),
+        offer_id=offer.id,
+        category=offer.category,
+        quote_snapshot=dump_offer(offer),
+        quoted_price=offer.price,
+        quote_revision=offer.revision,
+        valid_until=offer.valid_until,
+        starts_at=offer.starts_at,
+        ends_at=offer.ends_at,
+        quoted_at=quoted_at,
+    )
+    db_session.add(item)
+    await db_session.commit()
+    return str(item.id)
 
 
 async def wait_until_blocked(db_session: AsyncSession, count: int) -> None:

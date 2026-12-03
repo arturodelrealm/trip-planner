@@ -1,4 +1,5 @@
 import { Currency, TripRole } from '../constants'
+import type { Itinerary } from '../services/itinerary'
 import type { TripMembers } from '../services/members'
 import type { Trip } from '../services/trips'
 
@@ -39,6 +40,18 @@ export function membersFixture(overrides: Partial<TripMembers> = {}): TripMember
       },
       { user_id: 'u-view', username: 'viewer', display_name: 'Vera Viewer', role: TripRole.Viewer },
     ],
+    ...overrides,
+  }
+}
+
+/** An itinerary as the backend returns it; empty unless overridden. */
+export function itineraryFixture(overrides: Partial<Itinerary> = {}): Itinerary {
+  return {
+    trip_version: 1,
+    items: [],
+    issues: [],
+    estimated_total: '0.00',
+    currency: Currency.Usd,
     ...overrides,
   }
 }

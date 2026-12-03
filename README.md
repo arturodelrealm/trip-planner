@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), and US-03 (search and compare options) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Itinerary, bookings, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), and US-04 (build an itinerary) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The budget view, conflict explanations, bookings, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -143,6 +143,21 @@ On the trip page, the organizer sees a members section with an add form. They ty
 On the trip page, every participant (viewer included) can search transport, accommodation, or activities. Dates and travelers start from the trip's values; leave the destination on "All trip destinations" to search each one, or pick one. Transport needs an origin (every mock route starts in `Santiago`), typed in the search form; trips do not store it. Each destination shows its own outcome: a complete search, partial results with the suppliers that failed, no options, or a failed search with when to retry. Offers are labeled as estimates with their search time and how long the price is valid; a result answered from the 60-second cache says so.
 
 To see every state on the demo trip (San Pedro de Atacama and Valparaíso): accommodation is complete; transport from `Santiago` is partial for Valparaíso (one bus supplier always times out); a trip with Santiago as a destination has no activities (empty); and `POST /_control/failure {"mode": "unavailable"}` in the mock's Swagger UI makes every search fail (`{"mode": "none"}` restores it). The search runs through the `TravelProvider` interface (`app/provider`), so another provider means a new implementation and a `TRAVEL_PROVIDER` value; see [architecture §4](docs/architecture.md#extension-points).
+
+### Building the itinerary
+
+Editors and the organizer see "Add to itinerary" on each available search result. The server fetches the offer's current terms from the provider and stores those, never the price the browser sent; if the price changed since the search, the page says "price updated from X to Y", and an option that is no longer available is not added. The itinerary section lists the selected options by start time (the order follows the schedule; there is nothing to arrange by hand), each with its schedule in local time, its quoted total, whether it is an estimate or an expired estimate, and when it was quoted. Editors can remove items; viewers see the list only. Every change sends the trip version it was based on: if someone else changed the trip first, nothing is saved, the page says so, and it reloads the itinerary for you to reapply the change.
+
+Below the items, the page shows the estimated total (the exact sum of the quoted totals, never multiplied by nights or travelers) and the things to check. The scheduling rules are deliberately simple, and the page explains them under "How schedules are checked":
+
+- Items are listed by start time.
+- Times are compared as exact instants; an item that ends when the next starts does not conflict.
+- Transport and activities conflict with each other when they overlap; two stays conflict when they share a night; a stay never conflicts with transport or an activity.
+- Travel time and transfers are not checked.
+- Every night from the first day to the night before the last day needs a stay, by each item's local dates.
+- Also flagged: expired prices, options unavailable at their last quote, items outside the trip dates, and options quoted for a different number of travelers.
+
+To see the checks on the demo trip, add two activities on the same morning (overlap), add a stay for only some nights (nights without accommodation), or wait until a quote's "valid until" passes (mock quotes last 15 minutes) to see it marked as an expired estimate.
 
 ## Tests and evaluations
 

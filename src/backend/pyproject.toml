@@ -76,7 +76,15 @@ include_external_packages = true
 name = "app.core does not import feature modules"
 type = "forbidden"
 source_modules = ["app.core"]
-forbidden_modules = ["app.auth", "app.jobs", "app.trips", "app.provider", "app.search"]
+forbidden_modules = [
+    "app.auth",
+    "app.itinerary",
+    "app.jobs",
+    "app.planning",
+    "app.provider",
+    "app.search",
+    "app.trips",
+]
 
 # Only the worker process builds the registry and runs jobs; features only enqueue.
 [[tool.importlinter.contracts]]
@@ -85,7 +93,9 @@ type = "forbidden"
 source_modules = [
     "app.all_models",
     "app.auth",
+    "app.itinerary",
     "app.main",
+    "app.planning",
     "app.provider",
     "app.search",
     "app.seed",
@@ -99,6 +109,25 @@ name = "trips queries do not import trips service"
 type = "forbidden"
 source_modules = ["app.trips.queries"]
 forbidden_modules = ["app.trips.service"]
+
+[[tool.importlinter.contracts]]
+name = "itinerary queries do not import itinerary service"
+type = "forbidden"
+source_modules = ["app.itinerary.queries"]
+forbidden_modules = ["app.itinerary.service"]
+
+# Calculations stay pure: no database session, web framework, or provider client.
+[[tool.importlinter.contracts]]
+name = "app.planning does no I/O"
+type = "forbidden"
+source_modules = ["app.planning"]
+forbidden_modules = [
+    "app.core.db",
+    "app.provider.factory",
+    "app.provider.http",
+    "fastapi",
+    "httpx",
+]
 
 # The provider is reached only over HTTP; the mock is never imported.
 [[tool.importlinter.contracts]]

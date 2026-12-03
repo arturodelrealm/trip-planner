@@ -65,7 +65,7 @@ The worker runs **one job at a time**. When idle it polls the `jobs` table every
 src/backend/app/
   core/        config (pydantic-settings), db session, auth, errors, logging, request ids
   trips/       trips, destinations, members, roles
-  itinerary/   items, ordering, quote refresh, optimistic version checks
+  itinerary/   items, ordering, quote snapshot, optimistic version checks
   planning/    pure functions: pricing totals, itinerary issues (no I/O)
   provider/    the only HTTP client for the provider; generated contract models
   search/      search orchestration, short-lived result cache, freshness metadata
@@ -97,7 +97,7 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 
 | Interface | Methods (sketch) | Implementations now | Later, without touching callers |
 |---|---|---|---|
-| `TravelProvider` | `search` (built); `get_offer`, `create_booking`, `get_booking`, `get_booking_by_reference` arrive with bookings | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
+| `TravelProvider` | `search` and `get_offer` (built; `get_offer` snapshots an offer when it is added to the itinerary); `create_booking`, `get_booking`, `get_booking_by_reference` arrive with bookings | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
 | `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
 | `DocumentRenderer` | `format`, `content_type`, `extension`, `render(snapshot) -> bytes` | HTML | PDF, Markdown |
 
@@ -152,12 +152,15 @@ Built routes, as covered route by route in `tests/test_trip_permissions.py`. Tha
 | `PATCH /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
 | `DELETE /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
 | `POST /trips/{id}/search` | 200 | 200 | 200 | 404 |
+| `GET /trips/{id}/items` | 200 | 200 | 200 | 404 |
+| `POST /trips/{id}/items` | 403 | 201 | 201 | 404 |
+| `DELETE /trips/{id}/items/{item_id}` | 403 | 200 | 200 | 404 |
 
 Planned entry points, not built yet. Each must authorize through `require_trip_role` with the role shown, and its own story adds a row to the matrix test (or, for MCP tools, an equivalent per-role test):
 
 | Entry point | Minimum role | Story |
 |---|---|---|
-| Trip and itinerary edits | editor | US-04, US-06 |
+| Trip detail edits | editor | US-06 |
 | Booking requests | editor | US-07, US-08 |
 | Start document generation | editor | US-09 |
 | Document downloads | viewer | US-10 |
@@ -175,8 +178,8 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app
 | `trips` | id, name, starts_on, ends_on, travelers, budget_amount, **version**, created_at | Aggregate root; `version` starts at 1 and guards all trip and itinerary edits. Check constraints: `ends_on >= starts_on`, travelers 1–20 (the provider's search bounds), budget ≥ 0 |
 | `trip_destinations` | trip_id, position, name | One or more, ordered by position; unique (trip_id, position) |
 | `trip_members` | trip_id, user_id, role | Unique (trip_id, user_id). Deleted when a member is removed; the event log keeps the history |
-| `itinerary_items` | id, trip_id, position, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed |
-| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed` |
+| `itinerary_items` | id, trip_id, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed. `quote_snapshot` is the provider's offer as received, keeping the schedule's local offsets that the `timestamptz` columns drop. Unique `(trip_id, offer_id)`: an offer is selected at most once. No stored position: items are always listed in schedule order (`starts_at`, then `ends_at`, as instants), served by an index on `(trip_id, starts_at)`. Hard-deleted on removal; the `item_removed` event keeps what it was. Bookings (US-07) decide how a booking keeps referring to a removed item |
+| `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id, payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed`, `item_added` and `item_removed` (payload: item_id, offer_id, title, category, price) |
 | `bookings` | id, trip_id, itinerary_item_id, intent_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, timestamps | Never deleted |
 | `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
 | `jobs` | id, kind, payload (jsonb, default `{}`), status, attempts (default 0), run_at, locked_until, last_error, correlation_id, created_at, updated_at, finished_at | Postgres-backed queue (§12). `status` has a check constraint; `kind` is a plain `varchar(64)` without one, so a worker that meets a kind it has no handler for (for example during a rolling deploy) records the job as `failed` instead of the insert being rejected, and a new kind needs no migration. Payloads hold ids only. Index `(status, run_at)` serves the claim. No foreign keys: payloads point into other modules and the queue stays generic. Rows are kept after they finish |
@@ -191,7 +194,9 @@ Search result  ──add──▶  Itinerary item  ──book──▶  Booking
 
 1. **Search result.** Ephemeral: compared and discarded freely; not stored as trip data (only in the short search cache). Any participant can search.
 2. **Itinerary item** (editor+). Adding an option means selecting it for the plan (the PRD minimum): it counts in totals and conflict checks and can be booked. Stores the stable `offerId` and a **quote snapshot** (price, revision, `validUntil`, schedule, restrictions, `quoted_at`). Always shown as an estimate with its age, and as an expired estimate after `validUntil`.
-   - **Refresh quote** calls `GET /offers/{offerId}`, replaces the snapshot, and bumps the trip version.
+   - **Adding (US-04).** `POST /trips/{id}/items` takes only `{offer_id, expected_version}`. The server releases its database connection, calls `TravelProvider.get_offer`, and stores the answer as the snapshot, so a client can never set a price or schedule. An unavailable offer is refused (409 `OFFER_UNAVAILABLE`); a changed price is stored as quoted, and the UI says "price updated from X to Y" (it is still an estimate, and booking re-checks). An unknown offer is 404 `OFFER_NOT_FOUND`; any other provider failure is 503 `PROVIDER_UNAVAILABLE` with `provider_request_id` and `Retry-After` when known, nothing saved, no automatic retry. A second add of the same offer is 409 `ITEM_ALREADY_IN_ITINERARY`. New items go last.
+   - **Order** follows the schedule: items are listed by start, then end, compared as instants, so a plan always reads chronologically and there is nothing to arrange by hand. **Remove** is `DELETE /trips/{id}/items/{item_id}?expected_version=`. Every write answers with the whole itinerary as read back after commit (`trip_version`, items, issues, `estimated_total`).
+   - **Refresh quote** (not built; deferred): would call `GET /offers/{offerId}`, replace the snapshot, and bump the trip version. Booking review fetches live terms anyway.
    - **Removal is blocked** while the item has a booking in `submitting`, `unknown`, `pending`, or `confirmed` (409 `ITEM_HAS_ACTIVE_BOOKING`). Cancellation is out of scope, so removing it would hide a booking that still exists at the provider. Items whose bookings are all `failed` or `rejected` can be removed; those booking rows remain as history.
 3. **Booking.** Exists only after an editor requests it for an itinerary item and confirms the **current** terms (section 10).
 
@@ -224,10 +229,18 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Calculations (`planning/`, pure functions)
 
-- **Pricing lines.** One line per itinerary item with a price basis: `confirmed` (the booking's accepted price), `pending`/`unknown` (accepted price, shown as not yet confirmed), `estimate` (last quote), `expired estimate` (quote past `validUntil`).
+- **Pricing lines.** One line per itinerary item with a price basis (US-04 builds `estimate` and `expired_estimate` in `planning.itinerary.price_basis`; bookings add the others): `confirmed` (the booking's accepted price), `pending`/`unknown` (accepted price, shown as not yet confirmed), `estimate` (last quote), `expired estimate` (quote past `validUntil`).
 - **Totals.** Confirmed total, outstanding estimates, projected total, budget remaining. Offer prices are already totals for the party and the whole stay or segment; nothing is multiplied by nights or travelers.
 - **Rounding.** Provider amounts have exactly two decimals, so sums are exact. Derived values (for example per-traveler display) use `ROUND_HALF_UP` to cents and are display-only.
-- **Itinerary issues.** Overlapping intervals among itinerary items (compared as instants, using offsets), items outside the trip dates, party size mismatch, expired quotes, missing categories (for example nights without accommodation), budget exceeded. These simplified rules are listed in the README.
+- **Totals (US-04).** The itinerary shows one `estimated_total`: the exact sum of the items' quoted prices, labeled as an estimate. The budget comparison and the split by price basis come with US-05.
+- **Itinerary issues** (`planning.itinerary.itinerary_issues`, built in US-04; `now` comes from the injected clock). Each issue has a `code`, a `message`, `item_ids`, and `dates`:
+  - `EXPIRED_QUOTE`: `valid_until <= now`.
+  - `OFFER_UNAVAILABLE`: unavailable at the last quote.
+  - `SCHEDULE_OVERLAP`: half-open intervals compared as instants, so back-to-back items never conflict. Transport and activities conflict with each other; stays conflict with stays; a stay never conflicts with transport or an activity. No travel-time buffers.
+  - `OUTSIDE_TRIP_DATES`: the item's local start or end date (at its own offset) falls outside the trip dates.
+  - `TRAVELERS_MISMATCH`: quoted for a different party size than the trip's.
+  - `NIGHTS_WITHOUT_ACCOMMODATION` (the "missing information" check): trip nights, from `starts_on` to the night before `ends_on`, that no stay covers; a stay covers its local check-in date up to, not including, its check-out date.
+  - "Budget exceeded" comes with US-05. The UI and README explain these simplified rules.
 
 ## 10. Bookings (US-07, US-08)
 
@@ -427,7 +440,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - `/_control/*` has no authentication; it is meant for a local or test deployment of the mock only.
 - Destinations, categories, and travel rules are limited to the fixtures.
 - Trip dates in the past and duplicate destination names are accepted; the PRD does not restrict them.
-- Editing trip details arrives with US-06; until then only membership changes write to a saved trip, and their 409 `VERSION_CONFLICT` carries only `current_version`.
+- Editing trip details arrives with US-06; until then membership and itinerary changes are the only writes to a saved trip, and their 409 `VERSION_CONFLICT` carries only `current_version` (the UI reloads and asks the user to reapply).
 - One organizer per trip, fixed at creation: no co-organizers, no ownership transfer, and members cannot leave a trip on their own.
 - No user directory: an organizer adds people by username, which they must already know, and can learn whether a username exists.
 - Membership changes bump the coarse trip version, so they can conflict with unrelated trip edits.
@@ -435,6 +448,9 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
 - The search cache lives in each API process: replicas do not share it, and a restart empties it.
 - The transport origin is typed per search; trips do not store one.
+- Adding an option calls the provider once (`GET /offers/{id}`), so it fails while the provider is down. Each call also counts toward the mock's quote scenarios: the flaky-price hotel changes price and the sells-out trek becomes unavailable on their second retrieval, which with an add-time fetch is the booking review.
+- Itinerary scheduling rules are simplified (see §9): no travel times, transfers, opening hours, or time-zone-aware "same day" rules beyond each item's own offset. A quote is not refreshed in place; an expired estimate stays flagged until booking review fetches current terms.
+- An offer can be selected once per trip; two identical rooms need two offers.
 - Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment.
 - Expired and revoked session rows are not purged yet. A purge needs a periodic mechanism, which does not exist yet; it will come with the document storage sweep and pending-booking polling, and the session purge will use it.

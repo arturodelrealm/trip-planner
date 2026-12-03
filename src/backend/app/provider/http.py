@@ -2,10 +2,12 @@
 
 import time
 from decimal import Decimal
+from typing import Any
+from urllib.parse import quote
 
 import httpx
 import structlog
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.core.money import Currency
 from app.provider import contract
@@ -14,6 +16,7 @@ from app.provider.interface import (
     Offer,
     ProviderBadRequest,
     ProviderError,
+    ProviderNotFound,
     ProviderRateLimited,
     ProviderTimeout,
     ProviderUnavailable,
@@ -26,6 +29,7 @@ from app.provider.interface import (
 logger = structlog.get_logger(__name__)
 
 SEARCH_PATH = "/offers/search"
+OFFER_PATH = "/offers"
 
 
 class HttpTravelProvider:
@@ -42,23 +46,36 @@ class HttpTravelProvider:
             travelers=query.travelers,
             providerId=None,
         )
+        content = await self._call(
+            "search",
+            "POST",
+            SEARCH_PATH,
+            json=body.model_dump(mode="json", exclude_none=True),
+            category=query.category,
+        )
+        return _outcome(_parse(contract.SearchResponse, content))
+
+    async def get_offer(self, offer_id: str) -> Offer:
+        # Encoded as one path segment, so an id can never reach another provider endpoint.
+        path = f"{OFFER_PATH}/{quote(offer_id, safe='')}"
+        content = await self._call("get_offer", "GET", path, offer_id=offer_id)
+        return _offer(_parse(contract.Offer, content))
+
+    async def _call(
+        self, operation: str, method: str, path: str, *, json: Any = None, **log: Any
+    ) -> bytes:
+        """Returns the body of a 200 answer; anything else raises a `ProviderError`."""
         started = time.perf_counter()
         status_code: int | None = None
         request_id: str | None = None
         try:
-            response = await self._client.post(
-                SEARCH_PATH, json=body.model_dump(mode="json", exclude_none=True)
-            )
+            response = await self._client.request(method, path, json=json)
             status_code = response.status_code
             if response.status_code != httpx.codes.OK:
                 error = _error_for(response)
                 request_id = error.request_id
                 raise error
-            try:
-                parsed = contract.SearchResponse.model_validate_json(response.content)
-            except ValidationError as exc:
-                raise ProviderUnavailable("The provider sent an unreadable response.") from exc
-            return _outcome(parsed)
+            return response.content
         except httpx.TimeoutException as exc:
             raise ProviderTimeout("The provider did not answer in time.") from exc
         except httpx.HTTPError as exc:
@@ -66,12 +83,19 @@ class HttpTravelProvider:
         finally:
             logger.info(
                 "provider_call",
-                operation="search",
-                category=query.category,
+                operation=operation,
                 status_code=status_code,
                 provider_request_id=request_id,
                 duration_ms=round((time.perf_counter() - started) * 1000, 1),
+                **log,
             )
+
+
+def _parse[M: BaseModel](model: type[M], content: bytes) -> M:
+    try:
+        return model.model_validate_json(content)
+    except ValidationError as exc:
+        raise ProviderUnavailable("The provider sent an unreadable response.") from exc
 
 
 def _error_for(response: httpx.Response) -> ProviderError:
@@ -86,6 +110,8 @@ def _error_for(response: httpx.Response) -> ProviderError:
         )
     if response.status_code == httpx.codes.BAD_REQUEST:
         return ProviderBadRequest(message, request_id)
+    if response.status_code == httpx.codes.NOT_FOUND:
+        return ProviderNotFound(message, request_id)
     return ProviderUnavailable(message, request_id)
 
 

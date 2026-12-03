@@ -1,10 +1,10 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { ErrorCode, TripRole } from '../constants'
 import { Paths } from '../routes'
-import { tripFixture } from '../test/fixtures'
-import { mockFetch, renderApp, signedIn } from '../test/render'
+import { itineraryFixture, tripFixture } from '../test/fixtures'
+import { mockApi, mockFetch, renderApp, signedIn } from '../test/render'
 
 describe('TripPage', () => {
   it('shows every saved field as the backend returned it', async () => {
@@ -15,16 +15,21 @@ describe('TripPage', () => {
       role: TripRole.Editor,
       version: 4,
     })
-    // An empty member list keeps the list items on the page to the destinations.
-    const fetchMock = mockFetch(
-      { status: 200, body: trip },
-      { status: 200, body: { trip_version: 4, members: [] } },
-    )
+    const fetchMock = mockApi({
+      [`GET /api/trips/${trip.id}`]: [{ status: 200, body: trip }],
+      [`GET /api/trips/${trip.id}/members`]: [
+        { status: 200, body: { trip_version: 4, members: [] } },
+      ],
+      [`GET /api/trips/${trip.id}/items`]: [
+        { status: 200, body: itineraryFixture({ trip_version: 4 }) },
+      ],
+    })
     renderApp(Paths.trip(trip.id))
 
     expect(await screen.findByRole('heading', { name: trip.name })).toBeInTheDocument()
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/trips/${trip.id}`)
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    const destinations = within(screen.getByRole('list', { name: 'Destinations' }))
+    expect(destinations.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Lisbon',
       'Porto',
     ])

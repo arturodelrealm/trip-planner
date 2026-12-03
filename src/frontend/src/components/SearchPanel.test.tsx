@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   Currency,
   ErrorCode,
+  PriceBasis,
   SearchCategory,
   SearchStatus,
   SupplierWarningCode,
@@ -12,7 +13,7 @@ import {
 } from '../constants'
 import { Paths } from '../routes'
 import type { Offer, ResultGroup, SearchResult } from '../services/search'
-import { membersFixture, tripFixture } from '../test/fixtures'
+import { itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
 import { mockApi, renderApp, signedIn } from '../test/render'
 
 const trip = tripFixture()
@@ -68,12 +69,18 @@ function result(results: ResultGroup[]): SearchResult {
   }
 }
 
-function renderSearch(role: TripRole, response: { status: number; body: unknown }) {
+function renderSearch(
+  role: TripRole,
+  response: { status: number; body: unknown },
+  routes: Parameters<typeof mockApi>[0] = {},
+) {
   signedIn()
   const fetchMock = mockApi({
     [`GET ${TRIP}`]: [{ status: 200, body: tripFixture({ role }) }],
     [`GET ${TRIP}/members`]: [{ status: 200, body: membersFixture() }],
+    [`GET ${TRIP}/items`]: [{ status: 200, body: itineraryFixture() }],
     [`POST ${SEARCH}`]: [response],
+    ...routes,
   })
   renderApp(Paths.trip(trip.id))
   return fetchMock
@@ -106,7 +113,8 @@ describe('SearchPanel', () => {
     ).toBeInTheDocument()
     expect(results.getByText('Non-refundable simulated booking')).toBeInTheDocument()
     expect(screen.getByText(/not bookings and are not guaranteed/)).toBeInTheDocument()
-    expect(screen.queryByText(/confirmed/i)).not.toBeInTheDocument()
+    const searchSection = within(screen.getByRole('region', { name: 'Search options' }))
+    expect(searchSection.queryByText(/confirmed/i)).not.toBeInTheDocument()
     expect(sentBody(fetchMock)).toEqual({
       category: SearchCategory.Accommodation,
       starts_on: trip.starts_on,
@@ -225,5 +233,86 @@ describe('SearchPanel', () => {
       await screen.findByText('The end date must be on or after the start date.'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /Results for/ })).not.toBeInTheDocument()
+  })
+
+  it('lets an editor add an available offer and says when the price was updated', async () => {
+    const added = itineraryFixture({
+      trip_version: 2,
+      items: [
+        {
+          id: 'item-1',
+          offer: offer({ price: '1300.00', revision: 'rev-2' }),
+          price_basis: PriceBasis.Estimate,
+          quoted_at: '2030-06-01T12:01:00Z',
+        },
+      ],
+      estimated_total: '1300.00',
+    })
+    const fetchMock = renderSearch(
+      TripRole.Editor,
+      {
+        status: 200,
+        body: result([
+          group({
+            offers: [offer(), offer({ id: 'offer-2', available: false, title: 'Sold out' })],
+          }),
+        ]),
+      },
+      { [`POST ${TRIP}/items`]: [{ status: 201, body: added }] },
+    )
+
+    await submitSearch()
+    const results = within(await screen.findByRole('region', { name: 'Results for Lisbon' }))
+    expect(results.queryByRole('button', { name: 'Add “Sold out” to the itinerary' })).toBeNull()
+    await userEvent.click(
+      results.getByRole('button', { name: 'Add “Adobe Lodge San Pedro” to the itinerary' }),
+    )
+
+    expect(await results.findByRole('status')).toHaveTextContent(
+      'Added to the itinerary. The price was updated from 1,234.50 USD to 1,300.00 USD.',
+    )
+    const post = fetchMock.mock.calls.find(
+      ([input, init]) => String(input) === `${TRIP}/items` && init?.method === 'POST',
+    )
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      offer_id: 'offer-1',
+      expected_version: 1,
+    })
+    expect(await results.findByText('In the itinerary')).toBeInTheDocument()
+  })
+
+  it('explains why an offer was not added', async () => {
+    renderSearch(
+      TripRole.Organizer,
+      { status: 200, body: result([group()]) },
+      {
+        [`POST ${TRIP}/items`]: [
+          {
+            status: 409,
+            body: {
+              code: ErrorCode.OfferUnavailable,
+              message: 'This option is no longer available, so it was not added.',
+            },
+          },
+        ],
+      },
+    )
+
+    await submitSearch()
+    const results = within(await screen.findByRole('region', { name: 'Results for Lisbon' }))
+    await userEvent.click(results.getByRole('button', { name: /Add “Adobe Lodge San Pedro”/ }))
+
+    expect(await results.findByRole('alert')).toHaveTextContent(
+      'Not added: This option is no longer available, so it was not added.',
+    )
+  })
+
+  it('offers no add button to a viewer', async () => {
+    renderSearch(TripRole.Viewer, { status: 200, body: result([group()]) })
+
+    await submitSearch()
+
+    const results = within(await screen.findByRole('region', { name: 'Results for Lisbon' }))
+    expect(results.queryByRole('button', { name: /to the itinerary/ })).not.toBeInTheDocument()
   })
 })

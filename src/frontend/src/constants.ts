@@ -10,6 +10,11 @@ export const ErrorCode = {
   MemberNotFound: 'MEMBER_NOT_FOUND',
   OrganizerMembershipLocked: 'ORGANIZER_MEMBERSHIP_LOCKED',
   VersionConflict: 'VERSION_CONFLICT',
+  ItemNotFound: 'ITEM_NOT_FOUND',
+  ItemAlreadyInItinerary: 'ITEM_ALREADY_IN_ITINERARY',
+  OfferNotFound: 'OFFER_NOT_FOUND',
+  OfferUnavailable: 'OFFER_UNAVAILABLE',
+  ProviderUnavailable: 'PROVIDER_UNAVAILABLE',
   // Used when an error response has no body the backend wrote.
   HttpError: 'HTTP_ERROR',
   InternalError: 'INTERNAL_ERROR',
@@ -49,6 +54,22 @@ export const SupplierWarningCode = {
   RateLimited: 'RATE_LIMITED',
 } as const
 export type SupplierWarningCode = (typeof SupplierWarningCode)[keyof typeof SupplierWarningCode]
+
+export const PriceBasis = {
+  Estimate: 'estimate',
+  ExpiredEstimate: 'expired_estimate',
+} as const
+export type PriceBasis = (typeof PriceBasis)[keyof typeof PriceBasis]
+
+export const IssueCode = {
+  ExpiredQuote: 'EXPIRED_QUOTE',
+  OfferUnavailable: 'OFFER_UNAVAILABLE',
+  ScheduleOverlap: 'SCHEDULE_OVERLAP',
+  OutsideTripDates: 'OUTSIDE_TRIP_DATES',
+  TravelersMismatch: 'TRAVELERS_MISMATCH',
+  NightsWithoutAccommodation: 'NIGHTS_WITHOUT_ACCOMMODATION',
+} as const
+export type IssueCode = (typeof IssueCode)[keyof typeof IssueCode]
 
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'

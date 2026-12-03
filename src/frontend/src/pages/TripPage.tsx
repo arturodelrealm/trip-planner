@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router'
 
+import { ItineraryPanel } from '../components/ItineraryPanel'
 import { MembersSection } from '../components/MembersSection'
 import { SearchPanel } from '../components/SearchPanel'
 import { useTrip } from '../hooks/useTrips'
@@ -31,7 +32,7 @@ export function TripPage() {
       <dl className="details">
         <dt>Destinations</dt>
         <dd>
-          <ol>
+          <ol aria-label="Destinations">
             {data.destinations.map((destination, index) => (
               <li key={index}>{destination}</li>
             ))}
@@ -51,6 +52,7 @@ export function TripPage() {
         <dd>{data.version}</dd>
       </dl>
       <MembersSection tripId={data.id} role={data.role} />
+      <ItineraryPanel tripId={data.id} role={data.role} />
       <SearchPanel trip={data} />
       <Link to={Paths.trips}>Back to your trips</Link>
     </>
