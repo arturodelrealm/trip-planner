@@ -35,10 +35,9 @@ function offer(id: string, overrides: Partial<Offer> = {}): Offer {
   }
 }
 
-function item(id: string, position: number, overrides: Partial<ItineraryItem> = {}): ItineraryItem {
+function item(id: string, overrides: Partial<ItineraryItem> = {}): ItineraryItem {
   return {
     id: `item-${id}`,
-    position,
     offer: offer(id),
     price_basis: PriceBasis.Estimate,
     quoted_at: '2030-06-01T12:00:00Z',
@@ -49,8 +48,8 @@ function item(id: string, position: number, overrides: Partial<ItineraryItem> = 
 const saved = itineraryFixture({
   trip_version: 3,
   items: [
-    item('a', 0),
-    item('b', 1, {
+    item('a'),
+    item('b', {
       price_basis: PriceBasis.ExpiredEstimate,
       offer: offer('b', { price: '80.50' }),
     }),
@@ -88,13 +87,6 @@ async function itemList() {
   return within(await screen.findByRole('list', { name: 'Itinerary items' }))
 }
 
-function bodyOf(fetchMock: ReturnType<typeof mockApi>, method: string, url: string): unknown {
-  const call = fetchMock.mock.calls.find(
-    ([input, init]) => String(input).split('?')[0] === url && init?.method === method,
-  )
-  return call?.[1]?.body === undefined ? undefined : JSON.parse(String(call[1].body))
-}
-
 describe('ItineraryPanel', () => {
   it('shows schedules, price basis, freshness, issues, the estimated total, and the rules', async () => {
     renderTrip(TripRole.Viewer)
@@ -121,34 +113,12 @@ describe('ItineraryPanel', () => {
 
     await itemList()
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Move/ })).not.toBeInTheDocument()
-  })
-
-  it('reorders with the current version and shows the saved order', async () => {
-    const reordered = itineraryFixture({
-      ...saved,
-      trip_version: 4,
-      items: [item('b', 0), item('a', 1)],
-    })
-    const fetchMock = renderTrip(TripRole.Editor, {
-      [`PUT ${ITEMS}/order`]: [{ status: 200, body: reordered }],
-    })
-
-    await userEvent.click((await itemList()).getByRole('button', { name: 'Move “Option b” up' }))
-
-    expect(await screen.findByText('New order saved.')).toHaveAttribute('role', 'status')
-    expect(bodyOf(fetchMock, 'PUT', `${ITEMS}/order`)).toEqual({
-      item_ids: ['item-b', 'item-a'],
-      expected_version: 3,
-    })
-    const titles = (await itemList()).getAllByText(/^Option [ab]$/).map((node) => node.textContent)
-    expect(titles).toEqual(['Option b', 'Option a'])
   })
 
   it('removes an item with the current version', async () => {
     const fetchMock = renderTrip(TripRole.Organizer, {
       [`DELETE ${ITEMS}/item-a`]: [
-        { status: 200, body: itineraryFixture({ trip_version: 4, items: [item('b', 0)] }) },
+        { status: 200, body: itineraryFixture({ trip_version: 4, items: [item('b')] }) },
       ],
     })
 

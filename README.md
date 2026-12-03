@@ -146,10 +146,11 @@ To see every state on the demo trip (San Pedro de Atacama and Valparaíso): acco
 
 ### Building the itinerary
 
-Editors and the organizer see "Add to itinerary" on each available search result. The server fetches the offer's current terms from the provider and stores those, never the price the browser sent; if the price changed since the search, the page says "price updated from X to Y", and an option that is no longer available is not added. The itinerary section lists the selected options in order, each with its schedule in local time, its quoted total, whether it is an estimate or an expired estimate, and when it was quoted. Editors can move items up or down and remove them; viewers see the list only. Every change sends the trip version it was based on: if someone else changed the trip first, nothing is saved, the page says so, and it reloads the itinerary for you to reapply the change.
+Editors and the organizer see "Add to itinerary" on each available search result. The server fetches the offer's current terms from the provider and stores those, never the price the browser sent; if the price changed since the search, the page says "price updated from X to Y", and an option that is no longer available is not added. The itinerary section lists the selected options by start time (the order follows the schedule; there is nothing to arrange by hand), each with its schedule in local time, its quoted total, whether it is an estimate or an expired estimate, and when it was quoted. Editors can remove items; viewers see the list only. Every change sends the trip version it was based on: if someone else changed the trip first, nothing is saved, the page says so, and it reloads the itinerary for you to reapply the change.
 
 Below the items, the page shows the estimated total (the exact sum of the quoted totals, never multiplied by nights or travelers) and the things to check. The scheduling rules are deliberately simple, and the page explains them under "How schedules are checked":
 
+- Items are listed by start time.
 - Times are compared as exact instants; an item that ends when the next starts does not conflict.
 - Transport and activities conflict with each other when they overlap; two stays conflict when they share a night; a stay never conflicts with transport or an activity.
 - Travel time and transfers are not checked.

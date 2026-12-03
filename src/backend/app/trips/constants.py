@@ -22,7 +22,6 @@ class TripEventKind(StrEnum):
     MEMBER_REMOVED = "member_removed"
     ITEM_ADDED = "item_added"
     ITEM_REMOVED = "item_removed"
-    ITEMS_REORDERED = "items_reordered"
 
 
 # Bounds shared with the provider contract (SearchRequest.travelers), so a saved trip

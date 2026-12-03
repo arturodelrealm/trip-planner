@@ -95,13 +95,6 @@ TRIP_ROUTES = [
         lambda _: {"json": {"offer_id": NEW_OFFER.id, "expected_version": 1}},
     ),
     TripRoute(
-        "PUT",
-        "/trips/{trip_id}/items/order",
-        TripRole.EDITOR,
-        200,
-        lambda ids: {"json": {"item_ids": [ids["item_id"]], "expected_version": 1}},
-    ),
-    TripRoute(
         "DELETE",
         "/trips/{trip_id}/items/{item_id}",
         TripRole.EDITOR,
@@ -119,7 +112,7 @@ async def ids(
     the provider get a fake that knows both offers."""
     fake = FakeTravelProvider(offers={offer.id: offer for offer in (SAVED_OFFER, NEW_OFFER)})
     app.dependency_overrides[get_travel_provider] = lambda: fake
-    item_id = await insert_item(db_session, shared_trip.id, SAVED_OFFER, 0, clock.now())
+    item_id = await insert_item(db_session, shared_trip.id, SAVED_OFFER, clock.now())
     return shared_trip.user_ids | {"item_id": item_id}
 
 

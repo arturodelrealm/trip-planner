@@ -1,12 +1,7 @@
 import { useState } from 'react'
 
 import { PriceBasis, TripRole } from '../constants'
-import {
-  itineraryErrorMessage,
-  useItinerary,
-  useRemoveItem,
-  useReorderItems,
-} from '../hooks/useItinerary'
+import { itineraryErrorMessage, useItinerary, useRemoveItem } from '../hooks/useItinerary'
 import { formatInstant } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import type { ItineraryItem } from '../services/itinerary'
@@ -21,7 +16,6 @@ const BASIS_LABELS: Record<PriceBasis, string> = {
 export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRole }) {
   const itinerary = useItinerary(tripId)
   const removeItem = useRemoveItem(tripId)
-  const reorderItems = useReorderItems(tripId)
   const [saved, setSaved] = useState<string | null>(null)
   const canEdit = role !== TripRole.Viewer
 
@@ -35,23 +29,9 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
   }
 
   const { items, issues, trip_version: version } = itinerary.data
-  const busy = removeItem.isPending || reorderItems.isPending
-  const writeError = removeItem.error ?? reorderItems.error
-
-  function move(index: number, offset: number) {
-    const ids = items.map((item) => item.id)
-    ;[ids[index], ids[index + offset]] = [ids[index + offset], ids[index]]
-    setSaved(null)
-    removeItem.reset()
-    reorderItems.mutate(
-      { item_ids: ids, expected_version: version },
-      { onSuccess: () => setSaved('New order saved.') },
-    )
-  }
 
   function remove(item: ItineraryItem) {
     setSaved(null)
-    reorderItems.reset()
     removeItem.mutate(
       { itemId: item.id, expected_version: version },
       { onSuccess: () => setSaved(`Removed “${item.offer.title}”.`) },
@@ -62,39 +42,23 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
     <section aria-labelledby="itinerary-heading">
       <h2 id="itinerary-heading">Itinerary</h2>
       {saved && <p role="status">{saved}</p>}
-      {writeError && (
+      {removeItem.error && (
         <p role="alert" className="error">
-          Not saved: {itineraryErrorMessage(writeError)}
+          Not saved: {itineraryErrorMessage(removeItem.error)}
         </p>
       )}
       {items.length === 0 ? (
         <p>No options selected yet. Add options from the search results below.</p>
       ) : (
         <ol aria-label="Itinerary items">
-          {items.map((item, index) => (
+          {items.map((item) => (
             <li key={item.id} className="offer">
               <ItemView item={item} />
               {canEdit && (
                 <p>
                   <button
                     type="button"
-                    disabled={busy || index === 0}
-                    onClick={() => move(index, -1)}
-                    aria-label={`Move “${item.offer.title}” up`}
-                  >
-                    Move up
-                  </button>{' '}
-                  <button
-                    type="button"
-                    disabled={busy || index === items.length - 1}
-                    onClick={() => move(index, 1)}
-                    aria-label={`Move “${item.offer.title}” down`}
-                  >
-                    Move down
-                  </button>{' '}
-                  <button
-                    type="button"
-                    disabled={busy}
+                    disabled={removeItem.isPending}
                     onClick={() => remove(item)}
                     aria-label={`Remove “${item.offer.title}”`}
                   >
@@ -127,6 +91,7 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
       <details>
         <summary>How schedules are checked</summary>
         <ul aria-label="Scheduling rules">
+          <li>Items are listed by start time, so the plan reads in order.</li>
           <li>
             Times are compared as exact instants, each shown in its local offset. Items that end
             exactly when the next one starts do not conflict.

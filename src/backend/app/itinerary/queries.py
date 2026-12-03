@@ -24,7 +24,6 @@ from app.trips.models import Trip
 @dataclass(frozen=True)
 class ItemView:
     id: uuid.UUID
-    position: int
     offer: Offer
     price_basis: PriceBasis
     quoted_at: datetime
@@ -39,8 +38,8 @@ class ItineraryView:
 
 
 async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime) -> ItineraryView:
-    """Items in their saved order, with their price basis and the itinerary's issues as of
-    `now`. Callers authorize first; the trip must exist."""
+    """Items in schedule order (start, then end, as instants), with their price basis and
+    the itinerary's issues as of `now`. Callers authorize first; the trip must exist."""
     trip = (
         await session.execute(
             select(Trip).where(Trip.id == trip_id).execution_options(populate_existing=True)
@@ -50,7 +49,7 @@ async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime
         await session.scalars(
             select(ItineraryItem)
             .where(ItineraryItem.trip_id == trip_id)
-            .order_by(ItineraryItem.position)
+            .order_by(ItineraryItem.starts_at, ItineraryItem.ends_at, ItineraryItem.id)
             .execution_options(populate_existing=True)
         )
     ).all()
@@ -62,7 +61,6 @@ async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime
         items=[
             ItemView(
                 id=row.id,
-                position=row.position,
                 offer=offer,
                 price_basis=price_basis(item, now),
                 quoted_at=row.quoted_at,

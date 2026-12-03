@@ -5,7 +5,6 @@ import type { Offer } from './search'
 /** A selected option with its last quote: an estimate, never a booking. */
 export interface ItineraryItem {
   id: string
-  position: number
   offer: Offer
   price_basis: PriceBasis
   quoted_at: string
@@ -18,7 +17,7 @@ export interface ItineraryIssue {
   dates: string[]
 }
 
-/** The itinerary with the trip version it was read at; every write returns it too. */
+/** The itinerary, in schedule order, with the trip version it was read at; every write returns it too. */
 export interface Itinerary {
   trip_version: number
   items: ItineraryItem[]
@@ -35,11 +34,6 @@ export interface ItemCreate {
 
 export interface ItemRemoval {
   itemId: string
-  expected_version: number
-}
-
-export interface ItemsReorder {
-  item_ids: string[]
   expected_version: number
 }
 
@@ -62,12 +56,5 @@ export function removeItem(
   const query = new URLSearchParams({ expected_version: String(expected_version) })
   return apiFetch<Itinerary>(`${itemsPath(tripId)}/${encodeURIComponent(itemId)}?${query}`, {
     method: 'DELETE',
-  })
-}
-
-export function reorderItems(tripId: string, order: ItemsReorder): Promise<Itinerary> {
-  return apiFetch<Itinerary>(`${itemsPath(tripId)}/order`, {
-    method: 'PUT',
-    body: JSON.stringify(order),
   })
 }

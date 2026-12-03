@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,13 +20,12 @@ class ItineraryItem(Base):
     __tablename__ = "itinerary_items"
     __table_args__ = (
         UniqueConstraint("trip_id", "offer_id"),
-        # Deferred, so a reorder can rewrite every position in one transaction.
-        UniqueConstraint("trip_id", "position", deferrable=True, initially="DEFERRED"),
+        # Items are listed in schedule order.
+        Index("ix_itinerary_items_trip_id_starts_at", "trip_id", "starts_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     trip_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("trips.id"))
-    position: Mapped[int] = mapped_column(Integer)
     # The contract bounds offer ids to 128 characters; revisions are unbounded.
     offer_id: Mapped[str] = mapped_column(String(128))
     category: Mapped[Category] = mapped_column(

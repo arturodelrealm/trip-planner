@@ -1,13 +1,13 @@
 import uuid
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.core.errors import AppError, ErrorCode, field_error
+from app.core.errors import AppError, ErrorCode
 from app.itinerary.models import ItineraryItem
-from app.itinerary.schemas import ItemCreate, ItemsReorder
+from app.itinerary.schemas import ItemCreate
 from app.itinerary.snapshot import dump_offer, load_offer
 from app.provider.interface import (
     Offer,
@@ -29,8 +29,8 @@ async def add_item(
     provider: TravelProvider,
     clock: Clock,
 ) -> uuid.UUID:
-    """Selects an offer for the trip at its current terms, appended at the end. The terms
-    come from the provider, so a client can never set a price or schedule."""
+    """Selects an offer for the trip at its current terms. The terms come from the provider,
+    so a client can never set a price or schedule."""
     # Give the connection back to the pool before waiting on the provider; nothing is
     # locked or written until the provider has answered.
     await session.rollback()
@@ -51,7 +51,7 @@ async def add_item(
         payload=_event_payload(item_id, offer),
         clock=clock,
     )
-    # The version bump locks the trip row, so these reads see every committed item.
+    # The version bump locks the trip row, so this read sees every committed item.
     already_added = await session.scalar(
         select(ItineraryItem.id).where(
             ItineraryItem.trip_id == trip_id, ItineraryItem.offer_id == offer.id
@@ -63,14 +63,10 @@ async def add_item(
             "This option is already in the itinerary.",
             status.HTTP_409_CONFLICT,
         )
-    last_position = await session.scalar(
-        select(func.max(ItineraryItem.position)).where(ItineraryItem.trip_id == trip_id)
-    )
     session.add(
         ItineraryItem(
             id=item_id,
             trip_id=trip_id,
-            position=0 if last_position is None else last_position + 1,
             offer_id=offer.id,
             category=offer.category,
             quote_snapshot=dump_offer(offer),
@@ -115,40 +111,6 @@ async def remove_item(
         clock=clock,
     )
     await session.delete(item)
-    await session.commit()
-
-
-async def reorder_items(
-    session: AsyncSession,
-    *,
-    trip_id: uuid.UUID,
-    actor_id: uuid.UUID,
-    data: ItemsReorder,
-    clock: Clock,
-) -> None:
-    """Rewrites positions to follow `data.item_ids`, which must list every current item
-    exactly once."""
-    await record_trip_change(
-        session,
-        trip_id=trip_id,
-        expected_version=data.expected_version,
-        kind=TripEventKind.ITEMS_REORDERED,
-        actor_id=actor_id,
-        payload={"item_ids": [str(item_id) for item_id in data.item_ids]},
-        clock=clock,
-    )
-    items = {
-        item.id: item
-        for item in await session.scalars(
-            select(ItineraryItem).where(ItineraryItem.trip_id == trip_id)
-        )
-    }
-    if len(data.item_ids) != len(items) or set(data.item_ids) != items.keys():
-        raise field_error(
-            "body.item_ids", "List every item of the itinerary exactly once, in the new order."
-        )
-    for position, item_id in enumerate(data.item_ids):
-        items[item_id].position = position
     await session.commit()
 
 

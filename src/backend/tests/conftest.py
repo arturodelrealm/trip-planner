@@ -234,7 +234,7 @@ class TripState:
     version: int
     roles: dict[str, TripRole]
     events: list[tuple[TripEventKind, int, dict[str, Any]]]
-    # Offer ids of the itinerary, in order.
+    # Offer ids of the itinerary, in schedule order.
     items: list[str]
 
 
@@ -257,7 +257,7 @@ async def trip_state(db_session: AsyncSession, trip_id: str) -> TripState:
     items = await db_session.scalars(
         select(ItineraryItem.offer_id)
         .where(ItineraryItem.trip_id == trip_uuid)
-        .order_by(ItineraryItem.position)
+        .order_by(ItineraryItem.starts_at, ItineraryItem.ends_at, ItineraryItem.id)
     )
     return TripState(
         version=version,
@@ -268,12 +268,11 @@ async def trip_state(db_session: AsyncSession, trip_id: str) -> TripState:
 
 
 async def insert_item(
-    db_session: AsyncSession, trip_id: str, offer: Offer, position: int, quoted_at: datetime
+    db_session: AsyncSession, trip_id: str, offer: Offer, quoted_at: datetime
 ) -> str:
     """Stores an itinerary item directly, without a version bump, to set up a test."""
     item = ItineraryItem(
         trip_id=uuid.UUID(trip_id),
-        position=position,
         offer_id=offer.id,
         category=offer.category,
         quote_snapshot=dump_offer(offer),

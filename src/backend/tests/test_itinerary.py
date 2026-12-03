@@ -4,7 +4,7 @@ in one transaction, refused writes leave the trip untouched, and items read back
 import asyncio
 import uuid
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import httpx
@@ -267,8 +267,8 @@ async def test_removing_an_item_logs_what_it_was(
     editor: dict[str, str],
     clock: FrozenClock,
 ) -> None:
-    keep = await insert_item(db_session, shared_trip.id, _offer("keep"), 0, clock.now())
-    drop = await insert_item(db_session, shared_trip.id, _offer("drop"), 1, clock.now())
+    keep = await insert_item(db_session, shared_trip.id, _offer("keep"), clock.now())
+    drop = await insert_item(db_session, shared_trip.id, _offer("drop"), clock.now())
 
     response = await client.delete(
         f"{_items_url(shared_trip)}/{drop}", params={"expected_version": 1}, headers=editor
@@ -301,58 +301,39 @@ async def test_removing_an_item_of_another_trip_is_not_found(
     assert await trip_state(db_session, shared_trip.id) == before
 
 
-async def test_reordering_rewrites_every_position(
+async def test_items_are_listed_by_schedule_not_by_when_they_were_added(
     client: httpx.AsyncClient,
-    db_session: AsyncSession,
     shared_trip: SharedTrip,
     editor: dict[str, str],
-    clock: FrozenClock,
+    fake: FakeTravelProvider,
 ) -> None:
-    item_ids = [
-        await insert_item(db_session, shared_trip.id, _offer(name), position, clock.now())
-        for position, name in enumerate(["a", "b", "c"])
-    ]
-
-    response = await client.put(
-        f"{_items_url(shared_trip)}/order",
-        json={"item_ids": item_ids[::-1], "expected_version": 1},
-        headers=editor,
+    fake.offers.update(
+        late=_offer(
+            "late",
+            starts_at=datetime(2030, 6, 12, 9, 0, tzinfo=UTC),
+            ends_at=datetime(2030, 6, 12, 10, 0, tzinfo=UTC),
+        ),
+        # 08:00 at -04:00 is 12:00 UTC: after "early" below, despite the earlier wall time.
+        local=_offer(
+            "local",
+            starts_at=datetime(2030, 6, 11, 8, 0, tzinfo=SANTIAGO),
+            ends_at=datetime(2030, 6, 11, 9, 0, tzinfo=SANTIAGO),
+        ),
+        early=_offer(
+            "early",
+            starts_at=datetime(2030, 6, 11, 10, 0, tzinfo=UTC),
+            ends_at=datetime(2030, 6, 11, 11, 0, tzinfo=UTC),
+        ),
     )
 
-    assert response.status_code == 200, response.text
-    assert [item["position"] for item in response.json()["items"]] == [0, 1, 2]
-    state = await trip_state(db_session, shared_trip.id)
-    assert (state.version, state.items) == (2, ["c", "b", "a"])
-    assert state.events[-1][0] == TripEventKind.ITEMS_REORDERED
+    version = 1
+    for offer_id in ["late", "local", "early"]:
+        response = await _add(client, shared_trip, editor, offer_id, version)
+        assert response.status_code == 201, response.text
+        version = response.json()["trip_version"]
 
-
-@pytest.mark.parametrize("change", ["missing", "extra", "duplicate"])
-async def test_a_reorder_must_list_every_item_once(
-    client: httpx.AsyncClient,
-    db_session: AsyncSession,
-    shared_trip: SharedTrip,
-    editor: dict[str, str],
-    clock: FrozenClock,
-    change: str,
-) -> None:
-    first = await insert_item(db_session, shared_trip.id, _offer("a"), 0, clock.now())
-    second = await insert_item(db_session, shared_trip.id, _offer("b"), 1, clock.now())
-    item_ids = {
-        "missing": [second],
-        "extra": [second, first, str(uuid.uuid4())],
-        "duplicate": [second, first, first],
-    }[change]
-    before = await trip_state(db_session, shared_trip.id)
-
-    response = await client.put(
-        f"{_items_url(shared_trip)}/order",
-        json={"item_ids": item_ids, "expected_version": 1},
-        headers=editor,
-    )
-
-    assert response.status_code == 422
-    assert response.json()["details"]["fields"][0]["field"] == "body.item_ids"
-    assert await trip_state(db_session, shared_trip.id) == before
+    listed = (await client.get(_items_url(shared_trip), headers=editor)).json()["items"]
+    assert [item["offer"]["id"] for item in listed] == ["early", "local", "late"]
 
 
 async def test_a_quote_past_valid_until_reads_as_an_expired_estimate(
@@ -363,7 +344,7 @@ async def test_a_quote_past_valid_until_reads_as_an_expired_estimate(
     clock: FrozenClock,
 ) -> None:
     offer = _offer("tour")
-    await insert_item(db_session, shared_trip.id, offer, 0, clock.now())
+    await insert_item(db_session, shared_trip.id, offer, clock.now())
     clock.current = offer.valid_until
 
     body = (await client.get(_items_url(shared_trip), headers=editor)).json()

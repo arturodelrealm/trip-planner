@@ -7,7 +7,7 @@ from app.core.clock import ClockDep
 from app.core.db import SessionDep
 from app.core.errors import ErrorResponse
 from app.itinerary import queries, service
-from app.itinerary.schemas import ItemCreate, ItemsReorder, ItineraryOut
+from app.itinerary.schemas import ItemCreate, ItineraryOut
 from app.provider.factory import TravelProviderDep
 from app.trips.constants import TripRole
 from app.trips.dependencies import TripAccess, require_trip_role
@@ -49,19 +49,6 @@ async def add_item(
         data=body,
         provider=provider,
         clock=clock,
-    )
-    return ItineraryOut.model_validate(
-        await queries.get_itinerary(session, access.trip_id, clock.now())
-    )
-
-
-# Declared before the item route so "order" is never parsed as an item id.
-@router.put("/order", responses=_WRITE_ERRORS)
-async def reorder_items(
-    body: ItemsReorder, access: EditorAccess, session: SessionDep, clock: ClockDep
-) -> ItineraryOut:
-    await service.reorder_items(
-        session, trip_id=access.trip_id, actor_id=access.user.id, data=body, clock=clock
     )
     return ItineraryOut.model_validate(
         await queries.get_itinerary(session, access.trip_id, clock.now())

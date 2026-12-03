@@ -6,10 +6,8 @@ import {
   addItem,
   getItinerary,
   removeItem,
-  reorderItems,
   type ItemCreate,
   type ItemRemoval,
-  type ItemsReorder,
   type Itinerary,
 } from '../services/itinerary'
 import { tripKeys } from './useTrips'
@@ -49,10 +47,6 @@ export function useAddItem(tripId: string) {
 
 export function useRemoveItem(tripId: string) {
   return useItineraryMutation<ItemRemoval>(tripId, removeItem)
-}
-
-export function useReorderItems(tripId: string) {
-  return useItineraryMutation<ItemsReorder>(tripId, reorderItems)
 }
 
 /** A write error as the user should read it. */

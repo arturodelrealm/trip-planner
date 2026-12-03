@@ -241,7 +241,6 @@ describe('SearchPanel', () => {
       items: [
         {
           id: 'item-1',
-          position: 0,
           offer: offer({ price: '1300.00', revision: 'rev-2' }),
           price_basis: PriceBasis.Estimate,
           quoted_at: '2030-06-01T12:01:00Z',

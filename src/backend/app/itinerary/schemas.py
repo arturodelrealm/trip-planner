@@ -22,13 +22,6 @@ class ItemCreate(BaseModel):
     expected_version: int = Field(ge=1)
 
 
-class ItemsReorder(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    item_ids: list[uuid.UUID] = Field(max_length=500)
-    expected_version: int = Field(ge=1)
-
-
 class ItemOut(BaseModel):
     """`offer` is the last quote: an estimate, never a booking. `offer.price` is the total
     for the party and the whole option."""
@@ -36,7 +29,6 @@ class ItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    position: int
     offer: OfferOut
     price_basis: PriceBasis
     quoted_at: datetime
