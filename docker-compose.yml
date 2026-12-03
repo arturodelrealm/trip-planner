@@ -4,6 +4,12 @@ x-backend-env: &backend-env
   DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
   SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  TRAVEL_PROVIDER: ${TRAVEL_PROVIDER:-http}
+  PROVIDER_BASE_URL: ${PROVIDER_BASE_URL:-http://provider-mock:4010/v1}
+  PROVIDER_TOKEN: ${PROVIDER_TOKEN:-travel-demo-token}
+  PROVIDER_CONNECT_TIMEOUT_SECONDS: ${PROVIDER_CONNECT_TIMEOUT_SECONDS:-2}
+  PROVIDER_READ_TIMEOUT_SECONDS: ${PROVIDER_READ_TIMEOUT_SECONDS:-5}
+  SEARCH_CACHE_TTL_SECONDS: ${SEARCH_CACHE_TTL_SECONDS:-60}
 
 services:
   # One-shot: applies migrations and idempotent seed data before the API starts.

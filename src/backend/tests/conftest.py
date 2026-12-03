@@ -12,6 +12,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +30,9 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://travel:travel@localhost:5442/travel_test"
 )
 SESSION_TTL = timedelta(hours=1)
+# The task runner starts a dedicated mock for the tests; never the running stack's mock.
+PROVIDER_TEST_BASE_URL = os.environ.get("PROVIDER_TEST_BASE_URL", "http://localhost:4010")
+PROVIDER_TOKEN = os.environ.get("PROVIDER_TOKEN", "travel-demo-token")
 
 
 class FrozenClock:
@@ -59,18 +63,49 @@ def clock() -> FrozenClock:
 
 @pytest.fixture
 async def app(migrated_database_url: str, clock: FrozenClock) -> AsyncIterator[FastAPI]:
-    settings = Settings(
-        database_url=migrated_database_url,
-        session_ttl_hours=int(SESSION_TTL.total_seconds() // 3600),
-        log_json=False,
-    )
-    application = create_app(settings)
+    application = create_app(make_settings(migrated_database_url))
     application.dependency_overrides[get_clock] = lambda: clock
     tables = ", ".join(table.name for table in reversed(Base.metadata.sorted_tables))
     async with application.state.engine.begin() as connection:
         await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     yield application
+    await application.state.close_travel_provider()
     await application.state.engine.dispose()
+
+
+def make_settings(database_url: str, **overrides: Any) -> Settings:
+    values: dict[str, Any] = {
+        "database_url": database_url,
+        "session_ttl_hours": int(SESSION_TTL.total_seconds() // 3600),
+        "log_json": False,
+        "provider_base_url": f"{PROVIDER_TEST_BASE_URL}/v1",
+        "provider_token": SecretStr(PROVIDER_TOKEN),
+    }
+    return Settings(**(values | overrides))
+
+
+class MockControl:
+    """Test-only access to the mock's `/_control` endpoints, outside the contract."""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def call(self, method: str, path: str, json: Any = None) -> None:
+        response = await self._client.request(method, f"/_control/{path}", json=json)
+        assert response.is_success, response.text
+
+    async def reset(self) -> None:
+        await self.call("POST", "reset")
+
+
+@pytest.fixture
+async def mock_control() -> AsyncIterator[MockControl]:
+    """Resets the test mock before and after the test, so control changes never leak."""
+    async with httpx.AsyncClient(base_url=PROVIDER_TEST_BASE_URL, timeout=10) as http_client:
+        control = MockControl(http_client)
+        await control.reset()
+        yield control
+        await control.reset()
 
 
 @pytest.fixture

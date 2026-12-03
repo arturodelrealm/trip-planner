@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import date
 from enum import StrEnum
 from typing import Any
 
@@ -48,6 +49,22 @@ class AppError(Exception):
         self.status_code = status_code
         self.details = details
         self.headers = headers
+
+
+def field_error(field: str, message: str) -> AppError:
+    """A 422 for a business rule on one request field, in the same shape as schema errors."""
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        VALIDATION_MESSAGE,
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        details={"fields": [{"field": field, "message": message}]},
+    )
+
+
+def check_date_range(starts_on: date, ends_on: date) -> None:
+    """Shared by every request that takes a date window: trip writes and searches."""
+    if ends_on < starts_on:
+        raise field_error("body.ends_on", "The end date must be on or after the start date.")
 
 
 class ErrorResponse(BaseModel):
