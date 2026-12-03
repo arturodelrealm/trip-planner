@@ -65,3 +65,8 @@ Search warnings per supplier: `PROVIDER_UNAVAILABLE`, `PROVIDER_TIMEOUT`, `RATE_
 | 404 on `by-reference` | Not proof of absence; resolved by replaying with the same key and body |
 | Replay after the seven-day key retention | Reconciliation starts with `by-reference`; a reused `clientReference` returns `REFERENCE_CONFLICT`, never a duplicate |
 | Fixture reset | Deliberate mock action only; the application keeps its records and shows them as unresolved |
+| "Queries all configured suppliers supporting the category" | A supplier is queried only where it has inventory for the route or destination; a failing supplier does not make unrelated searches partial |
+| Order of availability and revision checks on `POST /bookings` | Availability first: an unavailable offer returns `OFFER_UNAVAILABLE` even though its revision also changed, because accepting new terms would not help |
+| Optional request properties sent as `null` | Rejected with 400; the contract types them as strings |
+| Schema-valid but semantically invalid search (`endsOn` before `startsOn`, unknown `providerId`) | 400 `BAD_REQUEST`, as the operation describes |
+| Text containing NUL characters | 400 `BAD_REQUEST`; such identifiers can never match a stored record |

@@ -23,7 +23,7 @@ Claude rules in [`.claude/rules/`](.claude/rules/) supplement this file. APGE sk
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 (async, asyncpg), Alembic, Pydantic v2, PostgreSQL |
 | Background work | Worker process using a Postgres job table (`FOR UPDATE SKIP LOCKED`) |
 | Provider client | `httpx.AsyncClient`, models generated from `openAPI.json` |
-| Provider mock | Separate FastAPI service, SQLite, YAML fixtures |
+| Provider mock | Separate FastAPI service, own PostgreSQL database and role, YAML fixtures |
 | MCP | Official Python MCP SDK, streamable HTTP, read-only tools |
 | Frontend | React + TypeScript + Vite, TanStack Query (server state), React Router, `@microsoft/fetch-event-source` (SSE with auth header), Vitest + Testing Library, ESLint + Prettier |
 | Quality | Ruff (lint + format), mypy, import-linter, pytest, Schemathesis |

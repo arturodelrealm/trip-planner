@@ -1,0 +1,183 @@
+# Provider mock catalog. Suppliers are fictional, modeled on the kinds of companies a
+# travel aggregator fronts in Chile; prices and failures are made up.
+#
+# Templates are not offers: each search expands the matching templates into concrete
+# offers for the requested dates and party (see catalog.expand). Scenarios and booking
+# outcomes are fixed here so every behavior is reproducible; README lists them.
+
+destinations:
+  - name: Santiago
+    timezone: America/Santiago
+  - name: Valparaíso
+    timezone: America/Santiago
+  - name: San Pedro de Atacama
+    timezone: America/Santiago
+  # Magallanes keeps UTC-3 all year, unlike the rest of mainland Chile.
+  - name: Puerto Natales
+    timezone: America/Punta_Arenas
+
+suppliers:
+  - id: andes-air
+    name: Andes Air
+  - id: costa-express
+    name: Costa Express Buses
+  # Always times out, but only serves Santiago -> Valparaíso, so only that search is partial.
+  - id: ruta-sur-buses
+    name: Ruta Sur Buses
+    behavior: timeout
+  - id: altiplano-lodges
+    name: Altiplano Lodges
+  - id: cordillera-stays
+    name: Cordillera Stays
+  - id: patagonia-trails
+    name: Patagonia Trails
+  - id: desierto-tours
+    name: Desierto Tours
+
+templates:
+  # --- transport ---------------------------------------------------------------
+  - id: andes-scl-atacama-am
+    supplier: andes-air
+    category: transport
+    origin: Santiago
+    destination: San Pedro de Atacama
+    title: Santiago to San Pedro de Atacama, morning flight via Calama
+    description: Flight to Calama with a shared shuttle to San Pedro de Atacama.
+    restrictions: [Carry-on bag only, Non-refundable]
+    starts_local: "07:30"
+    duration_minutes: 240
+    base_price: "145.00"
+    per_extra_traveler: "145.00"
+  - id: andes-scl-natales-am
+    supplier: andes-air
+    category: transport
+    origin: Santiago
+    destination: Puerto Natales
+    title: Santiago to Puerto Natales, direct flight
+    description: Seasonal direct flight to Puerto Natales.
+    restrictions: [One checked bag included]
+    starts_local: "09:10"
+    duration_minutes: 215
+    base_price: "210.00"
+    per_extra_traveler: "210.00"
+    booking_outcome: pending_then_confirmed
+    pending_seconds: 120
+  - id: costa-scl-valpo-0800
+    supplier: costa-express
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 08:00 bus
+    description: Direct intercity bus from Terminal Alameda.
+    restrictions: [Seat assigned at boarding]
+    starts_local: "08:00"
+    duration_minutes: 110
+    base_price: "9.50"
+    per_extra_traveler: "9.50"
+  - id: rutasur-scl-valpo-0830
+    supplier: ruta-sur-buses
+    category: transport
+    origin: Santiago
+    destination: Valparaíso
+    title: Santiago to Valparaíso, 08:30 bus
+    description: Semi-cama bus with on-board wifi.
+    starts_local: "08:30"
+    duration_minutes: 105
+    base_price: "8.90"
+    per_extra_traveler: "8.90"
+
+  # --- accommodation -------------------------------------------------------------
+  # Price rises on the second quote retrieval: exercises re-acceptance before booking.
+  - id: altiplano-atacama-adobe
+    supplier: altiplano-lodges
+    category: accommodation
+    destination: San Pedro de Atacama
+    title: Adobe Lodge San Pedro
+    description: Adobe rooms with breakfast, ten minutes' walk from the village center.
+    restrictions: [Breakfast included, Free cancellation not available]
+    base_price: "180.00"
+    per_extra_traveler: "40.00"
+    max_travelers: 4
+    scenario: flaky_price
+  - id: altiplano-natales-fjord
+    supplier: altiplano-lodges
+    category: accommodation
+    destination: Puerto Natales
+    title: Fjord View Hotel
+    description: Hotel on the Señoret channel waterfront.
+    base_price: "150.00"
+    per_extra_traveler: "35.00"
+    max_travelers: 4
+  - id: cordillera-santiago-lastarria
+    supplier: cordillera-stays
+    category: accommodation
+    destination: Santiago
+    title: Lastarria Boutique Hotel
+    description: Boutique hotel in the Lastarria neighborhood.
+    base_price: "120.00"
+    per_extra_traveler: "25.00"
+    max_travelers: 3
+  - id: cordillera-valpo-cerro
+    supplier: cordillera-stays
+    category: accommodation
+    destination: Valparaíso
+    title: Cerro Alegre Guesthouse
+    description: Restored house with harbor views on Cerro Alegre.
+    restrictions: [No elevator]
+    base_price: "95.00"
+    per_extra_traveler: "20.00"
+    max_travelers: 4
+    # The supplier rejects the reservation after accepting it.
+    booking_outcome: pending_then_failed
+    pending_seconds: 90
+
+  # --- activities ----------------------------------------------------------------
+  # Becomes unavailable after two quote retrievals.
+  - id: patagonia-torres-base
+    supplier: patagonia-trails
+    category: activity
+    destination: Puerto Natales
+    title: Torres del Paine base trek, full day
+    description: Guided hike to the base of the towers with transport from Puerto Natales.
+    restrictions: [Minimum age 12, Good physical condition required]
+    starts_local: "06:30"
+    duration_minutes: 720
+    base_price: "95.00"
+    per_extra_traveler: "95.00"
+    max_travelers: 8
+    scenario: sells_out
+  - id: patagonia-valpo-murals
+    supplier: patagonia-trails
+    category: activity
+    destination: Valparaíso
+    title: Valparaíso murals walking tour
+    description: Three-hour walk through the hills, funiculars included.
+    starts_local: "10:00"
+    duration_minutes: 180
+    base_price: "25.00"
+    per_extra_traveler: "25.00"
+  - id: desierto-moon-valley
+    supplier: desierto-tours
+    category: activity
+    destination: San Pedro de Atacama
+    title: Moon Valley sunset tour
+    description: Afternoon tour of Valle de la Luna ending at a sunset viewpoint.
+    starts_local: "15:30"
+    duration_minutes: 240
+    base_price: "30.00"
+    per_extra_traveler: "30.00"
+    booking_outcome: pending_then_confirmed
+    pending_seconds: 60
+  - id: desierto-stargazing
+    supplier: desierto-tours
+    category: activity
+    destination: San Pedro de Atacama
+    title: Stargazing with telescopes
+    description: Night tour with an astronomer; depends on weather and moon phase.
+    restrictions: [Cancelled on cloudy nights]
+    starts_local: "21:30"
+    duration_minutes: 180
+    base_price: "45.00"
+    per_extra_traveler: "45.00"
+    # The supplier declines immediately.
+    booking_outcome: failed

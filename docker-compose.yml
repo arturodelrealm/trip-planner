@@ -1,5 +1,5 @@
-# Remaining application services (worker, provider-mock) are added when each
-# project is bootstrapped. Values below fall back to .env.example defaults.
+# Remaining application services (worker) are added when each project is
+# bootstrapped. Values below fall back to .env.example defaults.
 x-backend-env: &backend-env
   DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
   SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
@@ -55,6 +55,44 @@ services:
       retries: 10
       start_period: 120s
 
+  # One-shot: creates the provider mock's own role and database if missing.
+  provider-mock-db:
+    image: postgres:17-alpine
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/scripts/provider-mock-db.sql"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-travel}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-travel}
+      PGDATABASE: ${POSTGRES_DB:-travel}
+    volumes:
+      - ./scripts/provider-mock-db.sql:/scripts/provider-mock-db.sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The external travel provider. The application reaches it only over HTTP at /v1.
+  provider-mock:
+    build: ./src/provider_mock
+    image: travel-provider-mock:local
+    restart: unless-stopped
+    environment:
+      MOCK_DATABASE_URL: ${MOCK_DATABASE_URL:-postgresql+asyncpg://provider_mock:provider_mock@db:5432/provider_mock}
+      MOCK_TOKENS: ${MOCK_TOKENS:-travel-demo-token,other-demo-token}
+      MOCK_QUOTE_TTL_MINUTES: ${MOCK_QUOTE_TTL_MINUTES:-15}
+      MOCK_PENDING_SCALE: ${MOCK_PENDING_SCALE:-1}
+      MOCK_SUPPLIER_TIMEOUT_SECONDS: ${MOCK_SUPPLIER_TIMEOUT_SECONDS:-1}
+      MOCK_LOST_RESPONSE_DELAY_SECONDS: ${MOCK_LOST_RESPONSE_DELAY_SECONDS:-8}
+    ports:
+      - "${MOCK_PORT:-4010}:4010"
+    depends_on:
+      provider-mock-db:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4010/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   db:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -93,6 +131,7 @@ services:
       UV_LINK_MODE: copy
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel}
       TEST_DATABASE_URL: ${TEST_DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/travel_test}
+      MOCK_TEST_DATABASE_URL: ${MOCK_TEST_DATABASE_URL:-postgresql+asyncpg://travel:travel@db:5432/provider_mock_test}
       PROVIDER_TOKEN: ${PROVIDER_TOKEN:-travel-demo-token}
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       LLM_MODEL: ${LLM_MODEL:-}

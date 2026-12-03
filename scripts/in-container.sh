@@ -60,14 +60,19 @@ run_task() {
       ;;
     contract-test)
       if ! ready "$MOCK"; then skip "$MOCK"; return 0; fi
+      # Runs against the mock's test database, created on demand and reset first.
+      export MOCK_DATABASE_URL="$MOCK_TEST_DATABASE_URL" MOCK_SUPPLIER_TIMEOUT_SECONDS=0
+      uvp "$MOCK" python -c "import asyncio, os; from provider_mock.db import create_database_if_missing; asyncio.run(create_database_if_missing(os.environ['MOCK_DATABASE_URL']))"
       uvp "$MOCK" uvicorn provider_mock.main:app --port "$MOCK_PORT" --app-dir "$MOCK" &
       local pid=$!
-      trap 'kill $pid 2>/dev/null || true' RETURN
+      # The trap removes itself so it does not fire again when later tasks return.
+      trap 'kill "${pid:-}" 2>/dev/null || true; trap - RETURN' RETURN
       for _ in $(seq 1 30); do
         python -c "import urllib.request; urllib.request.urlopen('http://localhost:$MOCK_PORT/healthz')" 2>/dev/null && break
         sleep 1
       done
-      uvp "$MOCK" schemathesis run openAPI.json --url "http://localhost:$MOCK_PORT/v1" \
+      python -c "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://localhost:$MOCK_PORT/_control/reset', method='POST'))"
+      uvp "$MOCK" schemathesis --config-file "$MOCK/schemathesis.toml" run openAPI.json --url "http://localhost:$MOCK_PORT/v1" \
         --header "Authorization: Bearer ${PROVIDER_TOKEN}"
       ;;
     migrate)
