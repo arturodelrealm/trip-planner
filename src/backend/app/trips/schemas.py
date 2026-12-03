@@ -34,6 +34,13 @@ class MemberCreate(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class MemberUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: GrantableRole
+    expected_version: int = Field(ge=1)
+
+
 class MemberOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

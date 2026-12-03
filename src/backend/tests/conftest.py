@@ -166,6 +166,8 @@ async def wait_until_blocked(db_session: AsyncSession, count: int) -> None:
     """Waits until `count` other connections are blocked on a lock, so a concurrency test
     proves the writers really overlapped instead of running one after the other."""
     for _ in range(200):
+        # Activity statistics are cached per transaction; drop the cache to see changes.
+        await db_session.execute(text("SELECT pg_stat_clear_snapshot()"))
         waiting = await db_session.scalar(
             text(
                 "SELECT count(*) FROM pg_stat_activity "

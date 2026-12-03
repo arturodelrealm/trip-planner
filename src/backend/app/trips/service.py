@@ -13,7 +13,7 @@ from app.core.clock import Clock
 from app.core.errors import VALIDATION_MESSAGE, AppError, ErrorCode
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
-from app.trips.schemas import MemberCreate, TripCreate
+from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate
 
 _UNIQUE_MEMBERSHIP = "uq_trip_members_trip_id_user_id"
 
@@ -48,7 +48,11 @@ async def record_trip_change(
 ) -> int:
     """Bumps the trip version if it still equals `expected_version` and records the event
     at the new version. Every trip write calls this inside its own transaction and commits
-    afterwards; a conflict raises before anything is committed."""
+    afterwards; a conflict raises before anything is committed.
+
+    Call it before changing rows a concurrent writer may also change: the version update
+    locks the trip row, so writers queue there and the loser gets a conflict instead of
+    tripping over a row the winner already changed."""
     new_version = await session.scalar(
         update(Trip)
         .where(Trip.id == trip_id, Trip.version == expected_version)
@@ -119,6 +123,87 @@ async def add_member(
         clock=clock,
     )
     await session.commit()
+
+
+async def change_member_role(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: MemberUpdate,
+    clock: Clock,
+) -> None:
+    member, username = await _changeable_member(session, trip_id, user_id)
+    previous_role = member.role
+    await record_trip_change(
+        session,
+        trip_id=trip_id,
+        expected_version=data.expected_version,
+        kind=TripEventKind.MEMBER_ROLE_CHANGED,
+        actor_id=actor_id,
+        payload={
+            "user_id": str(user_id),
+            "username": username,
+            "role": data.role,
+            "previous_role": previous_role,
+        },
+        clock=clock,
+    )
+    member.role = data.role
+    await session.commit()
+
+
+async def remove_member(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    user_id: uuid.UUID,
+    expected_version: int,
+    clock: Clock,
+) -> None:
+    """Deletes the membership; the event log keeps the history. Access ends with the
+    commit, because every request reads the caller's role from the database."""
+    member, username = await _changeable_member(session, trip_id, user_id)
+    await record_trip_change(
+        session,
+        trip_id=trip_id,
+        expected_version=expected_version,
+        kind=TripEventKind.MEMBER_REMOVED,
+        actor_id=actor_id,
+        payload={"user_id": str(user_id), "username": username, "role": member.role},
+        clock=clock,
+    )
+    await session.delete(member)
+    await session.commit()
+
+
+async def _changeable_member(
+    session: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID
+) -> tuple[TripMember, str]:
+    row = (
+        await session.execute(
+            select(TripMember, User.username)
+            .join(User, User.id == TripMember.user_id)
+            .where(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise AppError(
+            ErrorCode.MEMBER_NOT_FOUND,
+            "This user is not a member of the trip.",
+            status.HTTP_404_NOT_FOUND,
+        )
+    member, username = row
+    # No request may change or remove the organizer, so a trip never loses its organizer.
+    if member.role == TripRole.ORGANIZER:
+        raise AppError(
+            ErrorCode.ORGANIZER_MEMBERSHIP_LOCKED,
+            "The trip organizer's membership cannot be changed or removed.",
+            status.HTTP_409_CONFLICT,
+        )
+    return member, username
 
 
 def _constraint_name(exc: IntegrityError) -> str | None:
