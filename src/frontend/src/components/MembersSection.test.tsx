@@ -96,11 +96,12 @@ describe('MembersSection', () => {
     })
     expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled()
     expect(screen.queryByText('Oscar Outsider (outsider)')).not.toBeInTheDocument()
+    expect(screen.queryByText(SAVED_MESSAGE)).not.toBeInTheDocument()
 
     response.resolve({ status: 201, body: saved })
 
     expect(await screen.findByText('Oscar Outsider (outsider)')).toBeInTheDocument()
-    expect(screen.getByText('Added OutSider as editor.')).toBeInTheDocument()
+    expect(screen.getByText('Added Oscar Outsider as editor.')).toBeInTheDocument()
     expect(screen.getByLabelText('Username')).toHaveValue('')
   })
 
@@ -147,7 +148,7 @@ describe('MembersSection', () => {
     expect(screen.getByLabelText('Role of viewer')).toHaveValue('viewer')
     expect(screen.getByLabelText('Role of viewer')).toBeDisabled()
     response.resolve({
-      status: 409,
+      status: 404,
       body: { code: ErrorCode.MemberNotFound, message: 'This user is not a member of the trip.' },
     })
     expect(await screen.findByRole('alert')).toHaveTextContent(

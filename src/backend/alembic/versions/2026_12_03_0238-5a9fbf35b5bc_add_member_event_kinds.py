@@ -37,6 +37,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    # Fails while member events exist; delete them first if a downgrade is ever needed.
     op.drop_constraint(op.f("ck_trip_events_trip_event_kind"), "trip_events", type_="check")
     op.create_check_constraint(
         op.f("ck_trip_events_trip_event_kind"),

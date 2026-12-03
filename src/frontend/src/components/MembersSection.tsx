@@ -38,6 +38,7 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
   }
 
   const version = members.data.trip_version
+  const current = members.data.members
   const busy = addMember.isPending || changeRole.isPending || removeMember.isPending
   const rowError = changeRole.error ?? removeMember.error
   const { fields, formMessages } = formErrors(addMember.error, ['username'])
@@ -53,8 +54,11 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
     addMember.mutate(
       { username, role: newRole, expected_version: version },
       {
-        onSuccess: () => {
-          setSaved(`Added ${username.trim()} as ${newRole}.`)
+        onSuccess: (saved) => {
+          // Name the member as the server stored them, not as typed.
+          const known = new Set(current.map((member) => member.user_id))
+          const added = saved.members.find((member) => !known.has(member.user_id))
+          setSaved(added ? `Added ${added.display_name} as ${added.role}.` : 'Member added.')
           setUsername('')
         },
       },

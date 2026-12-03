@@ -379,6 +379,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - One organizer per trip, fixed at creation: no co-organizers, no ownership transfer, and members cannot leave a trip on their own.
 - No user directory: an organizer adds people by username, which they must already know, and can learn whether a username exists.
 - Membership changes bump the coarse trip version, so they can conflict with unrelated trip edits.
+- Removing a member must also end their open SSE streams; the SSE story re-checks membership while a stream is open (§13).
 - The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
 

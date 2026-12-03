@@ -54,7 +54,7 @@ async def test_organizer_changes_viewer_to_editor_and_back(
     client: httpx.AsyncClient, db_session: AsyncSession, shared_trip: SharedTrip
 ) -> None:
     promoted = await _patch(
-        client, shared_trip, "viewer", {"role": "editor", "expected_version": 1}
+        client, shared_trip, "viewer", {"role": TripRole.EDITOR, "expected_version": 1}
     )
     assert promoted.status_code == 200, promoted.text
     assert promoted.json()["trip_version"] == 2
@@ -64,7 +64,9 @@ async def test_organizer_changes_viewer_to_editor_and_back(
     )
     assert as_viewer.json()["role"] == TripRole.EDITOR
 
-    demoted = await _patch(client, shared_trip, "viewer", {"role": "viewer", "expected_version": 2})
+    demoted = await _patch(
+        client, shared_trip, "viewer", {"role": TripRole.VIEWER, "expected_version": 2}
+    )
     assert demoted.status_code == 200, demoted.text
     assert _roles(demoted)["viewer"] == TripRole.VIEWER
     as_viewer = await client.get(
@@ -82,8 +84,8 @@ async def test_organizer_changes_viewer_to_editor_and_back(
             {
                 "user_id": viewer_id,
                 "username": "viewer",
-                "role": "editor",
-                "previous_role": "viewer",
+                "role": TripRole.EDITOR,
+                "previous_role": TripRole.VIEWER,
             },
         ),
         (
@@ -92,8 +94,8 @@ async def test_organizer_changes_viewer_to_editor_and_back(
             {
                 "user_id": viewer_id,
                 "username": "viewer",
-                "role": "viewer",
-                "previous_role": "editor",
+                "role": TripRole.VIEWER,
+                "previous_role": TripRole.EDITOR,
             },
         ),
     ]
@@ -116,7 +118,11 @@ async def test_organizer_removes_member(
         (
             TripEventKind.MEMBER_REMOVED,
             2,
-            {"user_id": shared_trip.user_ids["editor"], "username": "editor", "role": "editor"},
+            {
+                "user_id": shared_trip.user_ids["editor"],
+                "username": "editor",
+                "role": TripRole.EDITOR,
+            },
         ),
     ]
 
@@ -156,7 +162,7 @@ async def test_viewer_and_editor_cannot_change_or_remove_members(
 
     if method == "patch":
         response = await _patch(
-            client, shared_trip, target, {"role": "editor", "expected_version": 1}, as_user
+            client, shared_trip, target, {"role": TripRole.EDITOR, "expected_version": 1}, as_user
         )
     else:
         response = await _delete(client, shared_trip, target, as_user=as_user)
@@ -181,7 +187,7 @@ async def test_nonparticipant_patch_and_delete_get_trip_404(
                 client,
                 shared_trip,
                 "viewer",
-                {"role": "editor", "expected_version": 1},
+                {"role": TripRole.EDITOR, "expected_version": 1},
                 as_user="outsider",
                 trip_id=trip_id,
             )
@@ -200,7 +206,7 @@ async def test_organizer_membership_cannot_be_changed_or_removed(
     before = await trip_state(db_session, shared_trip.id)
 
     patched = await _patch(
-        client, shared_trip, "organizer", {"role": "viewer", "expected_version": 1}
+        client, shared_trip, "organizer", {"role": TripRole.VIEWER, "expected_version": 1}
     )
     deleted = await _delete(client, shared_trip, "organizer")
 
@@ -213,9 +219,9 @@ async def test_organizer_membership_cannot_be_changed_or_removed(
 @pytest.mark.parametrize(
     "body",
     [
-        {"role": "organizer", "expected_version": 1},
-        {"role": "editor"},
-        {"role": "editor", "expected_version": 1, "username": "outsider"},
+        {"role": TripRole.ORGANIZER, "expected_version": 1},
+        {"role": TripRole.EDITOR},
+        {"role": TripRole.EDITOR, "expected_version": 1, "username": "outsider"},
     ],
     ids=["organizer-role", "missing-version", "extra-field"],
 )
@@ -246,7 +252,7 @@ async def test_target_not_a_member_is_member_not_found(
                 client,
                 shared_trip,
                 "outsider",
-                {"role": "editor", "expected_version": 1},
+                {"role": TripRole.EDITOR, "expected_version": 1},
                 user_id=user_id,
             )
         else:
@@ -265,7 +271,9 @@ async def test_stale_version_on_patch_and_delete_is_conflict(
     await db_session.commit()
     before = await trip_state(db_session, shared_trip.id)
 
-    patched = await _patch(client, shared_trip, "viewer", {"role": "editor", "expected_version": 1})
+    patched = await _patch(
+        client, shared_trip, "viewer", {"role": TripRole.EDITOR, "expected_version": 1}
+    )
     deleted = await _delete(client, shared_trip, "viewer", version=1)
     missing = await _delete(client, shared_trip, "viewer", version=None)
 
@@ -295,7 +303,7 @@ async def test_parallel_writes_with_same_version_one_wins(
             requests = asyncio.gather(
                 client.patch(
                     f"{members}/{shared_trip.user_ids['editor']}",
-                    json={"role": "viewer", "expected_version": 1},
+                    json={"role": TripRole.VIEWER, "expected_version": 1},
                     headers=headers,
                 ),
                 client.delete(
@@ -327,7 +335,7 @@ async def test_patch_to_the_current_role_is_a_recorded_write(
     before = await trip_state(db_session, shared_trip.id)
 
     response = await _patch(
-        client, shared_trip, "editor", {"role": "editor", "expected_version": 1}
+        client, shared_trip, "editor", {"role": TripRole.EDITOR, "expected_version": 1}
     )
 
     assert response.status_code == 200, response.text
@@ -342,8 +350,8 @@ async def test_patch_to_the_current_role_is_a_recorded_write(
             {
                 "user_id": shared_trip.user_ids["editor"],
                 "username": "editor",
-                "role": "editor",
-                "previous_role": "editor",
+                "role": TripRole.EDITOR,
+                "previous_role": TripRole.EDITOR,
             },
         ),
     ]
@@ -363,10 +371,10 @@ async def test_editor_cannot_escalate_or_demote_another_editor(
     before = await trip_state(db_session, shared_trip.id)
 
     to_organizer = await _patch(
-        client, shared_trip, "editor", {"role": "organizer", "expected_version": 1}, "editor"
+        client, shared_trip, "editor", {"role": TripRole.ORGANIZER, "expected_version": 1}, "editor"
     )
     demote_other = await _patch(
-        client, shared_trip, "outsider", {"role": "viewer", "expected_version": 1}, "editor"
+        client, shared_trip, "outsider", {"role": TripRole.VIEWER, "expected_version": 1}, "editor"
     )
 
     for response in (to_organizer, demote_other):
@@ -396,7 +404,7 @@ async def test_parallel_patch_and_delete_of_the_same_member_never_fail_with_500(
             await wait_until_blocked(db_session, 1)
             patching = asyncio.create_task(
                 client.patch(
-                    viewer, json={"role": "editor", "expected_version": 1}, headers=headers
+                    viewer, json={"role": TripRole.EDITOR, "expected_version": 1}, headers=headers
                 )
             )
             await wait_until_blocked(db_session, 2)
