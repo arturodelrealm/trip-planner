@@ -9,9 +9,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
 from app.jobs.constants import JobStatus
-from app.jobs.registry import build_registry
 from app.jobs.service import ClaimedJob, Registration
 from app.jobs.worker import run_once, run_worker
 from tests.conftest import (
@@ -137,7 +135,3 @@ async def test_idle_worker_stops_promptly(app: FastAPI, clock: FrozenClock) -> N
     stop.set()
 
     await asyncio.wait_for(worker, 1)
-
-
-def test_production_registry_is_empty() -> None:
-    assert build_registry(Settings()) == {}

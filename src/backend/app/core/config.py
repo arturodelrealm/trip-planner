@@ -32,12 +32,23 @@ class Settings(BaseSettings):
     provider_connect_timeout_seconds: float = Field(default=2, gt=0)
     provider_read_timeout_seconds: float = Field(default=5, gt=0)
     search_cache_ttl_seconds: int = Field(default=60, ge=0)
+    # Steps of one booking job chain (submit retries, or checks) before it stops and the
+    # booking keeps its status with "Check again" offered.
+    booking_max_checks: int = Field(default=8, ge=1)
+    booking_poll_base_seconds: float = Field(default=5, gt=0)
+    booking_poll_max_seconds: float = Field(default=300, gt=0)
 
     @model_validator(mode="after")
     def _handler_timeout_within_lease(self) -> Self:
         # A handler still running when its lease expires would run twice at once.
         if self.job_handler_timeout_seconds >= self.job_lease_seconds:
             raise ValueError("job_handler_timeout_seconds must be shorter than job_lease_seconds")
+        return self
+
+    @model_validator(mode="after")
+    def _booking_poll_cap_above_base(self) -> Self:
+        if self.booking_poll_max_seconds < self.booking_poll_base_seconds:
+            raise ValueError("booking_poll_max_seconds must not be below booking_poll_base_seconds")
         return self
 
 

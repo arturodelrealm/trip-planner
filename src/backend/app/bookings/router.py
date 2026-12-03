@@ -14,6 +14,7 @@ from app.trips.dependencies import TripAccess, require_trip_role
 
 router = APIRouter(prefix="/trips/{trip_id}", tags=["bookings"])
 
+ViewerAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.VIEWER))]
 EditorAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.EDITOR))]
 
 
@@ -66,3 +67,21 @@ async def request_booking(
     if not created:
         response.status_code = status.HTTP_200_OK
     return BookingOut.model_validate(booking)
+
+
+@router.get("/bookings", responses=_errors(401, 404))
+async def list_bookings(access: ViewerAccess, session: SessionDep) -> list[BookingOut]:
+    """Every booking attempt of the trip, newest first, with the terms accepted for it."""
+    return [
+        BookingOut.model_validate(booking)
+        for booking in await queries.list_trip_bookings(session, access.trip_id)
+    ]
+
+
+@router.get("/bookings/{booking_id}", responses=_errors(401, 404))
+async def get_booking(
+    booking_id: uuid.UUID, access: ViewerAccess, session: SessionDep
+) -> BookingOut:
+    return BookingOut.model_validate(
+        await queries.get_trip_booking(session, access.trip_id, booking_id)
+    )

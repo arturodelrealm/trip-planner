@@ -4,6 +4,7 @@ from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bookings.queries import has_active_booking, item_not_found
 from app.core.clock import Clock
 from app.core.errors import AppError, ErrorCode
 from app.itinerary.models import ItineraryItem
@@ -91,16 +92,13 @@ async def remove_item(
     expected_version: int,
     clock: Clock,
 ) -> None:
-    """Deletes the item; the `item_removed` event keeps what it was."""
+    """Deletes the item; the `item_removed` event keeps what it was. Refused while a booking
+    of the item may exist, or exists, at the provider."""
     item = await session.scalar(
         select(ItineraryItem).where(ItineraryItem.id == item_id, ItineraryItem.trip_id == trip_id)
     )
     if item is None:
-        raise AppError(
-            ErrorCode.ITEM_NOT_FOUND,
-            "This item is not in the trip's itinerary.",
-            status.HTTP_404_NOT_FOUND,
-        )
+        raise item_not_found()
     await record_trip_change(
         session,
         trip_id=trip_id,
@@ -110,6 +108,19 @@ async def remove_item(
         payload=_event_payload(item.id, load_offer(item.quote_snapshot)),
         clock=clock,
     )
+    # A booking request locks the same row before inserting, so either it waits for this
+    # removal and finds no item, or this check sees its committed booking.
+    locked = await session.scalar(
+        select(ItineraryItem.id).where(ItineraryItem.id == item_id).with_for_update()
+    )
+    if locked is None:
+        raise item_not_found()
+    if await has_active_booking(session, item_id):
+        raise AppError(
+            ErrorCode.ITEM_HAS_ACTIVE_BOOKING,
+            "This item has a booking in progress or confirmed, so it cannot be removed.",
+            status.HTTP_409_CONFLICT,
+        )
     await session.delete(item)
     await session.commit()
 

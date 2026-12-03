@@ -6,6 +6,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bookings.models import Booking
+from app.bookings.queries import bookings_by_item
 from app.itinerary.models import ItineraryItem
 from app.planning.itinerary import (
     Issue,
@@ -27,6 +29,8 @@ class ItemView:
     offer: Offer
     price_basis: PriceBasis
     quoted_at: datetime
+    # Newest first; the first one is the current booking.
+    bookings: list[Booking]
 
 
 @dataclass(frozen=True)
@@ -38,8 +42,9 @@ class ItineraryView:
 
 
 async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime) -> ItineraryView:
-    """Items in schedule order (start, then end, as instants), with their price basis and
-    the itinerary's issues as of `now`. Callers authorize first; the trip must exist."""
+    """Items in schedule order (start, then end, as instants), with their bookings, price
+    basis and the itinerary's issues as of `now`. Callers authorize first; the trip must
+    exist."""
     trip = (
         await session.execute(
             select(Trip).where(Trip.id == trip_id).execution_options(populate_existing=True)
@@ -54,19 +59,25 @@ async def get_itinerary(session: AsyncSession, trip_id: uuid.UUID, now: datetime
         )
     ).all()
     offers = [load_offer(row.quote_snapshot) for row in rows]
+    bookings = await bookings_by_item(session, trip_id)
     planned = [_planned(row.id, offer) for row, offer in zip(rows, offers, strict=True)]
-    facts = TripFacts(starts_on=trip.starts_on, ends_on=trip.ends_on, travelers=trip.travelers)
-    return ItineraryView(
-        trip_version=trip.version,
-        items=[
+    items: list[ItemView] = []
+    for row, offer, item in zip(rows, offers, planned, strict=True):
+        history = bookings.get(row.id, [])
+        current = history[0].status if history else None
+        items.append(
             ItemView(
                 id=row.id,
                 offer=offer,
-                price_basis=price_basis(item, now),
+                price_basis=price_basis(item, now, current),
                 quoted_at=row.quoted_at,
+                bookings=history,
             )
-            for row, offer, item in zip(rows, offers, planned, strict=True)
-        ],
+        )
+    facts = TripFacts(starts_on=trip.starts_on, ends_on=trip.ends_on, travelers=trip.travelers)
+    return ItineraryView(
+        trip_version=trip.version,
+        items=items,
         issues=itinerary_issues(facts, planned, now),
         estimated_total=estimated_total(planned),
     )

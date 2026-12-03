@@ -11,6 +11,8 @@ from app.trips.constants import MAX_TRAVELERS, MIN_TRAVELERS
 
 # Location bounds match the provider's SearchRequest.destination and origin.
 _Location = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+# The contract's offerId bounds.
+OfferId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 class SearchRequest(BaseModel):

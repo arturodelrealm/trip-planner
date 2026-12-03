@@ -6,8 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.bookings.constants import BookingStatus, ReviewField
 from app.core.money import Currency, MoneyAmount
-from app.itinerary.schemas import OfferId
-from app.search.schemas import OfferOut
+from app.search.schemas import OfferId, OfferOut
 
 
 class ScheduleOut(BaseModel):

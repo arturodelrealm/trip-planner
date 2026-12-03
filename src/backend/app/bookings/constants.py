@@ -47,3 +47,12 @@ class ReviewField(StrEnum):
     REVISION = "revision"
     AVAILABILITY = "availability"
     SCHEDULE = "schedule"
+
+
+class RejectionCode(StrEnum):
+    """`failure_code` of a booking the provider refused to create; no booking exists for it."""
+
+    OFFER_CHANGED = "OFFER_CHANGED"
+    OFFER_UNAVAILABLE = "OFFER_UNAVAILABLE"
+    BAD_REQUEST = "BAD_REQUEST"
+    OFFER_NOT_FOUND = "OFFER_NOT_FOUND"
