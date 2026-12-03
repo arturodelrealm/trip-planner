@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ErrorCode } from '../constants'
 import { Paths } from '../routes'
-import { membersFixture, tripFixture } from '../test/fixtures'
+import { itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
 import { mockApi, mockFetch, renderApp, signedIn } from '../test/render'
 
 async function fillForm() {
@@ -61,6 +61,7 @@ describe('NewTripPage', () => {
       'POST /api/trips': [{ status: 201, body: created }],
       [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
       [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
+      [`GET /api/trips/${created.id}/items`]: [{ status: 200, body: itineraryFixture() }],
     })
     renderApp(Paths.newTrip)
 
@@ -85,6 +86,7 @@ describe('NewTripPage', () => {
       'POST /api/trips': [{ status: 201, body: created }],
       [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
       [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
+      [`GET /api/trips/${created.id}/items`]: [{ status: 200, body: itineraryFixture() }],
     })
     renderApp(Paths.newTrip)
 

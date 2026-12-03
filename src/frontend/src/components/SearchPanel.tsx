@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
-import { SearchCategory, SearchStatus } from '../constants'
+import { SearchCategory, SearchStatus, TripRole } from '../constants'
+import { itineraryErrorMessage, useAddItem, useItinerary } from '../hooks/useItinerary'
 import { useSearch } from '../hooks/useSearch'
 import { formatInstant, isPast } from '../lib/dates'
 import { formErrors } from '../lib/formErrors'
@@ -17,9 +18,63 @@ const CATEGORY_LABELS: Record<SearchCategory, string> = {
 
 const SEARCH_FIELDS = ['origin', 'starts_on', 'ends_on', 'travelers', 'destination'] as const
 
+/** What happened to the last "Add to itinerary" click, shown next to that offer. */
+interface AddOutcome {
+  offerId: string
+  message: string
+  failed: boolean
+}
+
+/** Adding an offer, for editors and organizers; absent for viewers. */
+interface AddControls {
+  addedOfferIds: Set<string>
+  busy: boolean
+  outcome: AddOutcome | null
+  add: (offer: Offer) => void
+}
+
+function useAddControls(trip: Trip): AddControls | null {
+  const itinerary = useItinerary(trip.id)
+  const addItem = useAddItem(trip.id)
+  const [outcome, setOutcome] = useState<AddOutcome | null>(null)
+  if (trip.role === TripRole.Viewer || !itinerary.data) return null
+
+  const version = itinerary.data.trip_version
+  return {
+    addedOfferIds: new Set(itinerary.data.items.map((item) => item.offer.id)),
+    busy: addItem.isPending,
+    outcome,
+    add: (offer) => {
+      setOutcome(null)
+      addItem.mutate(
+        { offer_id: offer.id, expected_version: version },
+        {
+          onSuccess: (saved) => {
+            // The server stores the provider's current price, which may differ from the search.
+            const item = saved.items.find((candidate) => candidate.offer.id === offer.id)
+            const price = item?.offer.price ?? offer.price
+            const message =
+              price === offer.price
+                ? 'Added to the itinerary.'
+                : `Added to the itinerary. The price was updated from ${formatMoney(offer.price, offer.currency)} to ${formatMoney(price, offer.currency)}.`
+            setOutcome({ offerId: offer.id, message, failed: false })
+          },
+          onError: (error) =>
+            setOutcome({
+              offerId: offer.id,
+              message: `Not added: ${itineraryErrorMessage(error)}`,
+              failed: true,
+            }),
+        },
+      )
+    },
+  }
+}
+
 /** Search provider options for a trip. Open to every participant; results are estimates. */
 export function SearchPanel({ trip }: { trip: Trip }) {
   const search = useSearch(trip.id)
+  const addControls = useAddControls(trip)
   const [category, setCategory] = useState<SearchCategory>(SearchCategory.Accommodation)
   const [destination, setDestination] = useState('')
   const [origin, setOrigin] = useState('')
@@ -118,7 +173,7 @@ export function SearchPanel({ trip }: { trip: Trip }) {
             bookings and are not guaranteed until booked.
           </p>
           {search.data.results.map((group) => (
-            <ResultGroupView key={group.destination} group={group} />
+            <ResultGroupView key={group.destination} group={group} addControls={addControls} />
           ))}
         </>
       )}
@@ -155,7 +210,13 @@ function StatusLine({ group }: { group: ResultGroup }) {
   }
 }
 
-function ResultGroupView({ group }: { group: ResultGroup }) {
+function ResultGroupView({
+  group,
+  addControls,
+}: {
+  group: ResultGroup
+  addControls: AddControls | null
+}) {
   return (
     <section aria-label={`Results for ${group.destination}`} className="result-group">
       <h3>{group.destination}</h3>
@@ -169,7 +230,7 @@ function ResultGroupView({ group }: { group: ResultGroup }) {
       {group.offers.length > 0 && (
         <ul aria-label={`Options in ${group.destination}`}>
           {group.offers.map((offer) => (
-            <OfferView key={offer.id} offer={offer} />
+            <OfferView key={offer.id} offer={offer} addControls={addControls} />
           ))}
         </ul>
       )}
@@ -177,8 +238,9 @@ function ResultGroupView({ group }: { group: ResultGroup }) {
   )
 }
 
-function OfferView({ offer }: { offer: Offer }) {
+function OfferView({ offer, addControls }: { offer: Offer; addControls: AddControls | null }) {
   const expired = isPast(offer.valid_until)
+  const outcome = addControls?.outcome?.offerId === offer.id ? addControls.outcome : null
   return (
     <li className="offer">
       <strong>{offer.title}</strong> <span className="muted">({offer.provider_id})</span>
@@ -203,6 +265,25 @@ function OfferView({ offer }: { offer: Offer }) {
             <li key={restriction}>{restriction}</li>
           ))}
         </ul>
+      )}
+      {addControls &&
+        offer.available &&
+        (addControls.addedOfferIds.has(offer.id) ? (
+          <p className="muted">In the itinerary</p>
+        ) : (
+          <button
+            type="button"
+            disabled={addControls.busy}
+            onClick={() => addControls.add(offer)}
+            aria-label={`Add “${offer.title}” to the itinerary`}
+          >
+            Add to itinerary
+          </button>
+        ))}
+      {outcome && (
+        <p role={outcome.failed ? 'alert' : 'status'} className={outcome.failed ? 'error' : ''}>
+          {outcome.message}
+        </p>
       )}
     </li>
   )

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ErrorCode, TripRole } from '../constants'
 import { Paths } from '../routes'
-import { membersFixture, tripFixture } from '../test/fixtures'
+import { itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
 import { mockApi, renderApp, signedIn } from '../test/render'
 
 const trip = tripFixture({ version: 1 })
@@ -23,6 +23,7 @@ function renderTrip(role: TripRole, routes: Parameters<typeof mockApi>[0] = {}) 
   const fetchMock = mockApi({
     [`GET ${TRIP}`]: [{ status: 200, body: tripFixture({ role, version: 1 }) }],
     [`GET ${MEMBERS}`]: [{ status: 200, body: membersFixture() }],
+    [`GET ${TRIP}/items`]: [{ status: 200, body: itineraryFixture() }],
     ...routes,
   })
   renderApp(Paths.trip(trip.id))
