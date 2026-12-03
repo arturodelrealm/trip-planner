@@ -83,7 +83,7 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 
 | Interface | Methods (sketch) | Implementations now | Later, without touching callers |
 |---|---|---|---|
-| `TravelProvider` | `search`, `get_offer`, `create_booking`, `get_booking`, `get_booking_by_reference` | HTTP client for `openAPI.json` | Another provider or contract version |
+| `TravelProvider` | `search` (built); `get_offer`, `create_booking`, `get_booking`, `get_booking_by_reference` arrive with bookings | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
 | `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
 | `DocumentRenderer` | `format`, `content_type`, `extension`, `render(snapshot) -> bytes` | HTML | PDF, Markdown |
 
@@ -95,12 +95,15 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 
 Interfaces use our types; vendor SDK types and HTTP details stay inside the implementation. Every implementation passes the interface's contract tests. Only the implementations listed as "now" are built.
 
+**Provider as a black box.** `app/provider/interface.py` holds the `TravelProvider` Protocol and everything that crosses it: `SearchQuery`, `Offer` (price as `Decimal`, aware datetimes), `SupplierWarning`, `SearchOutcome`, and the exceptions `ProviderUnavailable`, `ProviderTimeout`, `ProviderBadRequest`, `ProviderRateLimited(retry_after)`, each carrying the provider's `request_id`. `app/provider/http.py` implements it with the models generated from `openAPI.json` (`app/provider/contract.py`, checked by a drift test). `app/provider/factory.py` is the one place that reads `TRAVEL_PROVIDER`, builds the implementation once per app (one shared `httpx.AsyncClient`, closed on shutdown), and serves it through the `get_travel_provider` dependency. Search code never sees a URL, status code, or contract model. `tests/test_travel_provider_contract.py` runs the same suite on the test fake and on the HTTP client against the real mock.
+
 ### Boundary enforcement
 
 Enforced with `import-linter` in `make check`:
 
 - Nothing under `app/` imports `provider_mock`.
-- Only `app.provider` performs HTTP calls to the provider.
+- Only `app.provider` performs HTTP calls to the provider: no other module imports `httpx`, `app.provider.contract`, or `app.provider.http` directly (callers reach the implementation only through the factory).
+- `app.core` imports no feature module, `app.provider` and `app.search` included.
 - `app.mcp` may import `*.queries`, never `*.service`.
 
 ## 5. Identity and authorization
@@ -132,6 +135,7 @@ Built routes, as covered route by route in `tests/test_trip_permissions.py`. Tha
 | `POST /trips/{id}/members` | 403 | 403 | 201 | 404 |
 | `PATCH /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
 | `DELETE /trips/{id}/members/{user_id}` | 403 | 403 | 200 | 404 |
+| `POST /trips/{id}/search` | 200 | 200 | 200 | 404 |
 
 Planned entry points, not built yet. Each must authorize through `require_trip_role` with the role shown, and its own story adds a row to the matrix test (or, for MCP tools, an equivalent per-role test):
 
@@ -195,10 +199,12 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Search
 
-- `POST /trips/{id}/search` → `search/` calls `POST /offers/search` per category (concurrently when several are requested) with explicit timeouts. Destination, dates, and travelers default to the trip's values.
-- Result states: `complete`, `partial` (with supplier warnings), `empty`, `failed` (503/429/timeout, with `retryAfter` when given).
-- Every result carries `searchedAt`, each offer `validUntil`; the UI labels them as estimates.
-- A short cache (≈60 s, keyed by normalized request) absorbs repeated searches and rate limits. Cached responses show their age. Booking review always fetches `GET /offers/{id}` live.
+- `POST /trips/{id}/search` (viewer and above) searches **one category** per request. `destination` is optional and defaults to every trip destination; `starts_on`, `ends_on`, and `travelers` default to the trip's and may be overridden (shape checks only: `starts_on <= ends_on`, 1–20 travelers). `search.queries.search_trip` makes one provider call per destination, concurrently, and releases its database connection before waiting on the provider. Search is a read: results are never stored as trip data.
+- **Origin.** The contract requires an origin for transport and trips have none, so the request carries an optional `origin`: required for `transport` (422 on `body.origin`), ignored otherwise. Nothing about it is stored.
+- **One result group per destination**, each with its own `status`: `complete`, `partial` (offers plus one warning per failed supplier), `empty`, or `failed` (provider unavailable, rate limited with `retry_after` when given, timeout, or an unusable answer, with `error_message` and `provider_request_id`). The endpoint answers 200 even when every group failed: a failure is data, so one destination failing never hides another's offers.
+- Every successful group carries `searched_at` (the provider's search time), each offer `valid_until`; the UI labels offers as estimates and marks those past `valid_until` as expired. API fields are snake_case like the rest of the API.
+- **No automatic retry** on 429/503 during search: the user sees `failed` with `retry_after` and retries; retrying in the request would hide the state the user needs to see.
+- **Cache.** Successful provider answers (complete, partial, empty) are kept for `SEARCH_CACHE_TTL_SECONDS` (60) in the API process, keyed by the normalized query (category, case-folded destination and origin, dates, travelers), never by trip or user. A cached group says `cached: true` and keeps the original `searched_at`, so its age is visible. Failures are never cached. The store is a bounded `cachetools.LRUCache`; expiry is measured with the injected `Clock`. Booking review will always fetch `GET /offers/{id}` live.
 
 ### Calculations (`planning/`, pure functions)
 
@@ -316,8 +322,10 @@ Every turn logs, under one `correlation_id`: the message, each tool call with ar
 ## 15. Provider integration
 
 - Contract models generated from `openAPI.json` (`datamodel-code-generator`); the JSON file is never edited.
-- `httpx.AsyncClient` with explicit connect/read timeouts. Safe reads retry with backoff and `Retry-After`; `POST /bookings` is retried **only** by the worker, with the same key and body.
-- Every provider error keeps its `requestId` alongside our `correlation_id` for diagnostics.
+- `httpx.AsyncClient` with explicit connect/read timeouts (`PROVIDER_CONNECT_TIMEOUT_SECONDS`, `PROVIDER_READ_TIMEOUT_SECONDS`). Safe reads may retry with backoff and `Retry-After`; search does not (§9). `POST /bookings` is retried **only** by the worker, with the same key and body.
+- **Error mapping** (`app/provider/http.py`): 429 → `ProviderRateLimited` with `Retry-After` seconds (absent or not a number → none); 400 → `ProviderBadRequest`; a read or connect timeout → `ProviderTimeout`; any other non-200, an unreadable body, or a transport error → `ProviderUnavailable`. Nothing is turned into an empty result.
+- Every provider call is logged (`provider_call`: operation, status, duration, provider `request_id`) under our `correlation_id`, which equals the `request_id` within an HTTP request; failed search groups return `provider_request_id`.
+- **Tests** reach a real mock over HTTP: the `test` task starts a dedicated mock on its own test database (`PROVIDER_TEST_BASE_URL`), and tests change behaviors through `/_control` in setup only, resetting it before and after. The stack's mock is never touched.
 
 ## 16. Provider mock
 
@@ -385,6 +393,9 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - Membership changes bump the coarse trip version, so they can conflict with unrelated trip edits.
 - Removing a member must also end their open SSE streams; the SSE story re-checks membership while a stream is open (§13).
 - The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
+- The search cache lives in each API process: replicas do not share it, and a restart empties it.
+- The transport origin is typed per search; trips do not store one.
+- Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment. Expired and revoked session rows are not purged yet.
 
 ## 20. Decisions

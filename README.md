@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login and US-01 (create and return to a trip) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Sharing, search, itinerary, bookings, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), and US-03 (search and compare options) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Itinerary, bookings, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -106,11 +106,17 @@ The generated contract models (`provider_mock/contract.py`) come from `openAPI.j
 
 On the trip page, the organizer sees a members section with an add form. They type a username and choose viewer or editor access, can switch a member between viewer and editor, and can remove a member. Other members see the list only. For example, sign in as `organizer`, add `outsider` as a viewer to the demo trip, then sign in as `outsider`: the trip is now listed, and its member controls are hidden. The server enforces the same rules on every request: viewers and editors get 403 for membership changes, and a removed member gets 404 on their next request. The organizer's own membership cannot be changed, and there is no user directory, so you need to know the username. The full permission matrix is in [architecture §5](docs/architecture.md#permission-matrix).
 
+### Searching options
+
+On the trip page, every participant (viewer included) can search transport, accommodation, or activities. Dates and travelers start from the trip's values; leave the destination on "All trip destinations" to search each one, or pick one. Transport needs an origin (every mock route starts in `Santiago`), typed in the search form; trips do not store it. Each destination shows its own outcome: a complete search, partial results with the suppliers that failed, no options, or a failed search with when to retry. Offers are labeled as estimates with their search time and how long the price is valid; a result answered from the 60-second cache says so.
+
+To see every state on the demo trip (San Pedro de Atacama and Valparaíso): accommodation is complete; transport from `Santiago` is partial for Valparaíso (one bus supplier always times out); a trip with Santiago as a destination has no activities (empty); and `POST /_control/failure {"mode": "unavailable"}` in the mock's Swagger UI makes every search fail (`{"mode": "none"}` restores it). The search runs through the `TravelProvider` interface (`app/provider`), so another provider means a new implementation and a `TRAVEL_PROVIDER` value; see [architecture §4](docs/architecture.md#extension-points).
+
 ## Tests and evaluations
 
 | Command | What it proves |
 |---|---|
-| `make test` | Backend behavior against real Postgres and the real mock |
+| `make test` | Backend behavior against real Postgres and the real mock (a dedicated mock instance on its own test database, started by the task) |
 | `make test-mock` | Mock behavior (idempotency, expiry, persistence) |
 | `make contract-test` | Mock responses conform to `openAPI.json` (Schemathesis) |
 | `make eval` | Deterministic search and assistant evaluations (no model, free) |
