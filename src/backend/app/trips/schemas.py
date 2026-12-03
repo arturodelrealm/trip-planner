@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -20,6 +20,18 @@ class TripCreate(BaseModel):
     ends_on: date
     travelers: int = Field(ge=MIN_TRAVELERS, le=MAX_TRAVELERS)
     budget_amount: Annotated[MoneyAmount, Field(ge=0)]
+
+
+# Organizer is not grantable: each trip keeps exactly its creator as organizer.
+GrantableRole = Literal[TripRole.VIEWER, TripRole.EDITOR]
+
+
+class MemberCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    role: GrantableRole
+    expected_version: int = Field(ge=1)
 
 
 class MemberOut(BaseModel):

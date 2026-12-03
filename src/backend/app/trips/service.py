@@ -1,14 +1,21 @@
 import uuid
 from datetime import date
+from typing import Any
 
 from fastapi import status
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
+from app.auth.security import normalize_username
 from app.core.clock import Clock
 from app.core.errors import VALIDATION_MESSAGE, AppError, ErrorCode
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
-from app.trips.schemas import TripCreate
+from app.trips.schemas import MemberCreate, TripCreate
+
+_UNIQUE_MEMBERSHIP = "uq_trip_members_trip_id_user_id"
 
 
 def check_date_range(starts_on: date, ends_on: date) -> None:
@@ -27,6 +34,96 @@ def check_date_range(starts_on: date, ends_on: date) -> None:
                 ]
             },
         )
+
+
+async def record_trip_change(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    expected_version: int,
+    kind: TripEventKind,
+    actor_id: uuid.UUID,
+    payload: dict[str, Any],
+    clock: Clock,
+) -> int:
+    """Bumps the trip version if it still equals `expected_version` and records the event
+    at the new version. Every trip write calls this inside its own transaction and commits
+    afterwards; a conflict raises before anything is committed."""
+    new_version = await session.scalar(
+        update(Trip)
+        .where(Trip.id == trip_id, Trip.version == expected_version)
+        .values(version=Trip.version + 1)
+        .returning(Trip.version)
+        .execution_options(synchronize_session=False)
+    )
+    if new_version is None:
+        current = await session.scalar(select(Trip.version).where(Trip.id == trip_id))
+        raise AppError(
+            ErrorCode.VERSION_CONFLICT,
+            "The trip was changed by someone else. Reload it and try again.",
+            status.HTTP_409_CONFLICT,
+            details={"current_version": current},
+        )
+    session.add(
+        TripEvent(
+            trip_id=trip_id,
+            trip_version=new_version,
+            kind=kind,
+            actor_id=actor_id,
+            payload=payload,
+            created_at=clock.now(),
+        )
+    )
+    return new_version
+
+
+async def add_member(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    data: MemberCreate,
+    clock: Clock,
+) -> None:
+    username = normalize_username(data.username)
+    user_id = await session.scalar(select(User.id).where(User.username == username))
+    if user_id is None:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            VALIDATION_MESSAGE,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            details={
+                "fields": [{"field": "body.username", "message": "No user has this username."}]
+            },
+        )
+    # The membership is flushed before the version bump: a concurrent add of the same user
+    # then waits on the unique index and is reported as a duplicate, not as a conflict.
+    session.add(TripMember(trip_id=trip_id, user_id=user_id, role=data.role))
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        if _constraint_name(exc) != _UNIQUE_MEMBERSHIP:
+            raise
+        raise AppError(
+            ErrorCode.ALREADY_MEMBER,
+            f"{username} is already a member of this trip.",
+            status.HTTP_409_CONFLICT,
+        ) from exc
+    await record_trip_change(
+        session,
+        trip_id=trip_id,
+        expected_version=data.expected_version,
+        kind=TripEventKind.MEMBER_ADDED,
+        actor_id=actor_id,
+        payload={"user_id": str(user_id), "username": username, "role": data.role},
+        clock=clock,
+    )
+    await session.commit()
+
+
+def _constraint_name(exc: IntegrityError) -> str | None:
+    # asyncpg's own exception, which carries the constraint name, is the DBAPI error's cause.
+    return getattr(exc.orig.__cause__, "constraint_name", None) if exc.orig else None
 
 
 async def create_trip(

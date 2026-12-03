@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -20,8 +21,8 @@ from app.core.clock import get_clock
 from app.core.config import Settings
 from app.main import create_app
 from app.seed import seed_users
-from app.trips.constants import TripRole
-from app.trips.models import TripMember
+from app.trips.constants import TripEventKind, TripRole
+from app.trips.models import Trip, TripEvent, TripMember
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get(
@@ -129,6 +130,52 @@ async def shared_trip(
     )
     await db_session.commit()
     return SharedTrip(id=trip_id, user_ids={name: str(user_id) for name, user_id in users.items()})
+
+
+@dataclass(frozen=True)
+class TripState:
+    version: int
+    roles: dict[str, TripRole]
+    events: list[tuple[TripEventKind, int, dict[str, Any]]]
+
+
+async def trip_state(db_session: AsyncSession, trip_id: str) -> TripState:
+    """What the database holds for the trip, to assert that a write did or did not land."""
+    trip_uuid = uuid.UUID(trip_id)
+    version = (
+        await db_session.execute(select(Trip.version).where(Trip.id == trip_uuid))
+    ).scalar_one()
+    roles = await db_session.execute(
+        select(User.username, TripMember.role)
+        .join(TripMember, TripMember.user_id == User.id)
+        .where(TripMember.trip_id == trip_uuid)
+    )
+    events = await db_session.execute(
+        select(TripEvent.kind, TripEvent.trip_version, TripEvent.payload)
+        .where(TripEvent.trip_id == trip_uuid)
+        .order_by(TripEvent.id)
+    )
+    return TripState(
+        version=version,
+        roles={username: role for username, role in roles},
+        events=[(kind, trip_version, payload) for kind, trip_version, payload in events],
+    )
+
+
+async def wait_until_blocked(db_session: AsyncSession, count: int) -> None:
+    """Waits until `count` other connections are blocked on a lock, so a concurrency test
+    proves the writers really overlapped instead of running one after the other."""
+    for _ in range(200):
+        waiting = await db_session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+        )
+        if waiting is not None and waiting >= count:
+            return
+        await asyncio.sleep(0.025)
+    raise AssertionError(f"Expected {count} blocked connections; found {waiting}.")
 
 
 def trip_payload(**overrides: Any) -> dict[str, Any]:

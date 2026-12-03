@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, status
 
@@ -9,7 +9,7 @@ from app.core.errors import ErrorResponse
 from app.trips import queries, service
 from app.trips.constants import TripRole
 from app.trips.dependencies import TripAccess, require_trip_role, trip_not_found
-from app.trips.schemas import TripCreate, TripMembersOut, TripOut
+from app.trips.schemas import MemberCreate, TripCreate, TripMembersOut, TripOut
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -55,4 +55,24 @@ async def list_members(
     access: Annotated[TripAccess, Depends(require_trip_role(TripRole.VIEWER))],
     session: SessionDep,
 ) -> TripMembersOut:
+    return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
+
+
+_MEMBER_WRITE_ERRORS: dict[int | str, dict[str, Any]] = {
+    code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)
+}
+
+
+@router.post(
+    "/{trip_id}/members", status_code=status.HTTP_201_CREATED, responses=_MEMBER_WRITE_ERRORS
+)
+async def add_member(
+    body: MemberCreate,
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.ORGANIZER))],
+    session: SessionDep,
+    clock: ClockDep,
+) -> TripMembersOut:
+    await service.add_member(
+        session, trip_id=access.trip_id, actor_id=access.user.id, data=body, clock=clock
+    )
     return TripMembersOut.model_validate(await queries.list_members(session, access.trip_id))
