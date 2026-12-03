@@ -51,7 +51,7 @@ Local test identities created by the seed (`python -m app.seed`, idempotent). Th
 | `viewer` | `viewer-demo` | Viewer |
 | `outsider` | `outsider-demo` | None (nonparticipant: gets 404) |
 
-The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 2030-06-10 to 2030-06-13, 3 travelers, 3000.00 USD) with the memberships above. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
+The seed also creates the demo trip "Atacama and Valparaíso team trip" (San Pedro de Atacama and Valparaíso, 2031-01-10 to 2031-01-14, 3 travelers, 3000.00 USD) with the memberships above. Its destinations are in the provider mock catalog, so searches from it return offers. The seed finds the trip by name: a database seeded before this change keeps the old Lisbon trip too; `make reset` then `make up` starts clean. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
 
 ## Provider mock
 
@@ -59,7 +59,7 @@ The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 203
 
 ### Sample data
 
-Fictional suppliers modeled on the kinds of companies a travel aggregator fronts in Chile. Prices and failures are made up. Location names match case-insensitively but must keep their accents.
+Fictional suppliers modeled on the kinds of companies a travel aggregator fronts in Chile. Prices and failures are made up. Location names match ignoring case and accents (`valparaiso` finds `Valparaíso`).
 
 | Destination | Time zone | Inventory |
 |---|---|---|

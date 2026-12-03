@@ -69,4 +69,5 @@ Search warnings per supplier: `PROVIDER_UNAVAILABLE`, `PROVIDER_TIMEOUT`, `RATE_
 | Order of availability and revision checks on `POST /bookings` | Availability first: an unavailable offer returns `OFFER_UNAVAILABLE` even though its revision also changed, because accepting new terms would not help |
 | Optional request properties sent as `null` | Rejected with 400; the contract types them as strings |
 | Schema-valid but semantically invalid search (`endsOn` before `startsOn`, unknown `providerId`) | 400 `BAD_REQUEST`, as the operation describes |
+| "Case-insensitive matching" of location names | Accents are ignored as well (`Valparaiso` finds `Valparaíso`), a superset of what the contract requires |
 | Text containing NUL characters | 400 `BAD_REQUEST`; such identifiers can never match a stored record |

@@ -108,3 +108,11 @@ async def test_repeated_search_returns_the_same_offers_and_revisions(
     first = (await search(client)).json()["offers"]
     second = (await search(client)).json()["offers"]
     assert [(o["id"], o["revision"]) for o in first] == [(o["id"], o["revision"]) for o in second]
+
+
+async def test_location_names_match_ignoring_case_and_accents(client: httpx.AsyncClient) -> None:
+    exact = await search(client, category="transport", origin="Santiago", destination="Valparaíso")
+    loose = await search(client, category="transport", origin="SANTIAGO", destination="valparaiso")
+    assert loose.status_code == 200
+    assert [o["id"] for o in loose.json()["offers"]] == [o["id"] for o in exact.json()["offers"]]
+    assert {o["destination"] for o in loose.json()["offers"]} == {"Valparaíso"}

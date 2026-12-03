@@ -1,6 +1,7 @@
 """Fixture catalog and its pure expansion into concrete offers for a search."""
 
 import hashlib
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -81,6 +82,8 @@ class Catalog(_Strict):
             for place in (t.destination, t.origin):
                 if place is not None and place not in places:
                     raise ValueError(f"template {t.id} references unknown place {place}")
+        if len({place_key(d.name) for d in self.destinations}) != len(self.destinations):
+            raise ValueError("destination names must differ beyond case and accents")
         if len({t.id for t in self.templates}) != len(self.templates):
             raise ValueError("template ids must be unique")
         return self
@@ -97,17 +100,25 @@ class Catalog(_Strict):
     def templates_for(
         self, category: Category, destination: str, origin: str | None
     ) -> list[Template]:
-        """Destination and origin match case-insensitively; origin only matters for transport."""
+        """Destination and origin match ignoring case and accents; origin only matters
+        for transport."""
         return [
             t
             for t in self.templates
             if t.category == category
-            and t.destination.casefold() == destination.casefold()
+            and place_key(t.destination) == place_key(destination)
             and (
                 category != Category.transport
-                or (origin is not None and (t.origin or "").casefold() == origin.casefold())
+                or (origin is not None and place_key(t.origin or "") == place_key(origin))
             )
         ]
+
+
+def place_key(name: str) -> str:
+    """Comparison key for location names: the contract requires case-insensitive
+    matching; accents are ignored too, so "Valparaiso" finds "Valparaíso"."""
+    decomposed = unicodedata.normalize("NFKD", name.strip())
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 def load_catalog(path: Path) -> Catalog:

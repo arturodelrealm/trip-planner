@@ -344,7 +344,6 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - An `unknown` booking may remain unresolved while the provider is down; it is shown as such.
 - A mock fixture reset makes the provider forget bookings the application still records.
 - `/_control/*` has no authentication; it is meant for a local or test deployment of the mock only.
-- Destination matching is case-insensitive but not accent-insensitive (`Valparaíso`, not `Valparaiso`), as the contract specifies.
 - Destinations, categories, and travel rules are limited to the fixtures.
 - Trip dates in the past and duplicate destination names are accepted; the PRD does not restrict them.
 - Editing a trip (`expected_version`, 409 `VERSION_CONFLICT`) arrives with US-06; until then a saved trip cannot be changed. Memberships other than the creator's exist only through the seed until US-02.
