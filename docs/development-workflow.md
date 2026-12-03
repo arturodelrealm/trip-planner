@@ -47,7 +47,7 @@ Use the apge-evaluator agent to evaluate TASK-2.1 in plan-002-us-02-sharing.
 Use the apge-evaluator agent to evaluate all tasks of epic 1 in plan-002-us-02-sharing as one story.
 ```
 
-Separation matters: the evaluator is a fresh context that runs the checks and tries to break the invariants, so the implementer never grades its own work. Evaluator reports are committed under `.apge/spec/` as evidence of verification.
+Separation matters: the evaluator is a fresh context that runs the checks and tries to break the invariants, so the implementer never grades its own work. Plans and evaluator reports stay local under `.apge/` (gitignored); each PR description summarizes the plan, the evaluations, and what they found.
 
 ## Standard steps for any change
 

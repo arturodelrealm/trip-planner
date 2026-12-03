@@ -64,7 +64,7 @@ The seed also creates the demo trip "Lisbon team offsite" (Lisbon and Porto, 203
 
 ## Development harness
 
-AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.md](CLAUDE.md)) and the path-scoped rules in [`.claude/rules/`](.claude/rules/). Work is planned with the APGE planner, implemented directly, and verified by an independent evaluator (per story, and per task where the risk is high), using [`.claude/skills/`](.claude/skills/) and [`.claude/agents/`](.claude/agents/); plans and evaluator reports are committed under [`.apge/spec/`](.apge/spec/). Details: [docs/development-workflow.md](docs/development-workflow.md).
+AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.md](CLAUDE.md)) and the path-scoped rules in [`.claude/rules/`](.claude/rules/). Work is planned with the APGE planner, implemented directly, and verified by an independent evaluator (per story, and per task where the risk is high), using [`.claude/skills/`](.claude/skills/) and [`.claude/agents/`](.claude/agents/); plans and evaluator reports stay local under `.apge/` (gitignored) and are summarized in each PR. Details: [docs/development-workflow.md](docs/development-workflow.md).
 
 ## Deployment
 

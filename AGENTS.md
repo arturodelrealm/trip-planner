@@ -45,8 +45,7 @@ Do not replace these without a concrete technical problem.
 ├── evals/                # assistant and search evaluations (deterministic + model-backed)
 ├── docs/                 # architecture, contract notes, workflow, AI usage
 ├── scripts/              # task runner internals
-├── .apge/spec/           # APGE plans, backlogs, evaluator reports (committed)
-├── .apge/logs/           # APGE run logs (gitignored)
+├── .apge/                # APGE plans, backlogs, evaluator reports, logs (gitignored, local only)
 └── .claude/              # rules, agents, skills
 ```
 

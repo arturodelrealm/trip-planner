@@ -5,8 +5,8 @@
 .claude/settings.local.json
 .claude/worktrees/
 
-# APGE run logs (plans, backlogs, and evaluator reports under .apge/spec are committed)
-.apge/logs/
+# APGE plans, backlogs, evaluator reports, and logs stay local
+.apge/
 
 # Python
 __pycache__/
