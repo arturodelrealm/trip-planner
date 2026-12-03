@@ -126,7 +126,7 @@ async def _run(
 
 async def _booking(app: FastAPI, booking_id: str) -> Booking:
     async with app.state.sessionmaker() as fresh:
-        booking = await fresh.get(Booking, uuid.UUID(booking_id))
+        booking: Booking | None = await fresh.get(Booking, uuid.UUID(booking_id))
     assert booking is not None
     return booking
 
