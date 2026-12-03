@@ -14,7 +14,7 @@ The harness was adapted from the author's earlier project (same APGE structure a
 ## How to use the harness
 
 1. Install Claude Code and open the repository; `CLAUDE.md` loads `AGENTS.md` and the path-scoped rules load automatically.
-2. Plan with the `apge-planner` agent, implement one task at a time with `apge-generator`, verify with `apge-evaluator` (prompts in [development-workflow.md](development-workflow.md)).
+2. Research with the `apge-researcher` agent, plan with `apge-planner`, implement one task at a time in the working session, verify with `apge-evaluator` (prompts in [development-workflow.md](development-workflow.md)).
 3. `make check` is the gate every role runs.
 
 Other agents can use the same files: `AGENTS.md` is tool-agnostic and the skills are plain Markdown instructions.
