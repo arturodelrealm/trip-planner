@@ -8,6 +8,7 @@ import {
   ReviewField,
 } from '../constants'
 import { useCheckBookingAgain, useRequestBooking, useReviewBooking } from '../hooks/useBookings'
+import { canCheckAgain, nextStepScheduled } from '../lib/bookings'
 import { formatInstant } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import { ApiError } from '../services/api'
@@ -25,10 +26,15 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
 
 /** What happened to a booking and what the user can do next. Only `confirmed` says booked. */
 function statusText(booking: Booking): string {
-  const nextCheck = booking.next_check_at && formatInstant(booking.next_check_at)
+  const nextCheck =
+    nextStepScheduled(booking) && booking.next_check_at !== null
+      ? formatInstant(booking.next_check_at)
+      : null
   switch (booking.status) {
     case BookingStatus.Submitting:
-      return 'Sending to provider…'
+      return nextCheck
+        ? 'Sending to provider…'
+        : 'Sending to provider stopped before an answer; check again to find out what happened.'
     case BookingStatus.Pending:
       return nextCheck
         ? `Pending at provider (next check ${nextCheck}).`
@@ -43,9 +49,16 @@ function statusText(booking: Booking): string {
       // Provider messages are sentences; drop their period so the next step reads cleanly.
       return `Booking failed: ${(booking.failure_message ?? 'the supplier declined it').replace(/\.$/, '')}. Review and book again.`
     case BookingStatus.Rejected:
-      return booking.failure_code === RejectionCode.OfferUnavailable
-        ? 'Not booked: the option is no longer available.'
-        : 'Not booked: the terms changed. Review the new terms.'
+      switch (booking.failure_code) {
+        case RejectionCode.OfferUnavailable:
+          return 'Not booked: the option is no longer available.'
+        case RejectionCode.OfferNotFound:
+          return 'Not booked: the provider no longer offers this option. Search for another one.'
+        case RejectionCode.BadRequest:
+          return `Not booked: the provider refused the request (${booking.failure_message ?? 'no reason given'}).`
+        default:
+          return 'Not booked: the terms changed. Review the new terms.'
+      }
   }
 }
 
@@ -89,10 +102,7 @@ export function BookingSection({
 
   const [current, ...earlier] = item.bookings
   const active = current !== undefined && ACTIVE_BOOKING_STATUSES.includes(current.status)
-  const canCheckAgain =
-    current !== undefined &&
-    (current.status === BookingStatus.Unknown || current.status === BookingStatus.Pending) &&
-    current.next_check_at === null
+  const checkAgainOffered = current !== undefined && canCheckAgain(current)
 
   function loadReview() {
     setIntentId(null)
@@ -141,7 +151,7 @@ export function BookingSection({
         <p>
           <span className="badge">{STATUS_LABELS[current.status]}</span>{' '}
           {formatMoney(current.accepted_price, current.currency)} accepted · {statusText(current)}{' '}
-          {canEdit && canCheckAgain && (
+          {canEdit && checkAgainOffered && (
             <button
               type="button"
               disabled={checkAgain.isPending}

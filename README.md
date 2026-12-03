@@ -169,7 +169,7 @@ The booking request is saved with its provider idempotency key before the provid
 |---|---|---|
 | `submitting` | Sending to provider… | Wait |
 | `pending` | Pending at provider (next check …) | Wait; checked automatically |
-| `unknown` | Unresolved: checking with the provider, or "we could not confirm the outcome" | Wait, or "Check again" once automatic checks stopped |
+| `unknown` | Unresolved: checking with the provider, or "we could not confirm the outcome" | Wait, or "Check again" once automatic checks stopped or stalled |
 | `confirmed` | Booked | None; the item can no longer be removed |
 | `failed` | Booking failed: {provider message} | "Review & book" again (a new attempt) |
 | `rejected` | Not booked: the terms changed / the option is no longer available | "Review & book" again with the new terms |
@@ -188,7 +188,7 @@ Try each scenario on the demo trip (San Pedro de Atacama and Valparaíso) with t
 | Pending → failed | Book `Cerro Alegre Guesthouse` in Valparaíso, or arm `{"outcome": "pending_then_failed"}` | `Pending` then `Booking failed: …`, with "Review & book" again |
 | Declined immediately | Arm `POST /_control/next-booking {"outcome": "failed"}`, then book | `Booking failed: …` |
 | Lost response | Arm `POST /_control/next-booking {"lostResponse": true}`, then book | `Unresolved: checking…` once the client times out (`PROVIDER_READ_TIMEOUT_SECONDS`, 5 s), then `Booked`: the check finds the booking by reference, and the provider holds exactly one |
-| Provider down while booking | `POST /_control/failure {"mode": "unavailable"}`, then book; restore with `{"mode": "none"}` | Stays `Sending to provider…` and retries with the same key; `Booked` after you restore it |
+| Provider down while booking | `POST /_control/failure {"mode": "unavailable"}`, then book; restore with `{"mode": "none"}` | Stays `Sending to provider…` and retries with the same key; `Booked` after you restore it. If the provider stays down through every retry (about 10 minutes with the defaults), it becomes `Unresolved` and waits for "Check again" |
 | Rate limited | `POST /_control/failure {"mode": "rate_limited"}` | As above, waiting at least the provider's `Retry-After` |
 | Checks run out → Check again | Arm a lost response, book, then `POST /_control/failure {"mode": "unavailable"}` before the check runs; with `BOOKING_MAX_CHECKS=2` in `.env` this takes seconds | `Unresolved: we could not confirm the outcome` and a "Check again" button; restore the provider, click it, and it resolves to `Booked` |
 | Partial outcomes | Book two items; arm `{"outcome": "failed"}` before the second | One `Booked`, one `Booking failed` with "Review & book" again |

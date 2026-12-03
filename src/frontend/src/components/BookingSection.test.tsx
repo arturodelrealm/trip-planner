@@ -13,6 +13,7 @@ import {
   TripRole,
 } from '../constants'
 import { BOOKING_POLL_MS, hasBookingInFlight } from '../hooks/useItinerary'
+import { canCheckAgain } from '../lib/bookings'
 import { Paths } from '../routes'
 import type { Booking, BookingReview } from '../services/bookings'
 import type { ItineraryItem } from '../services/itinerary'
@@ -130,6 +131,8 @@ function calls(fetchMock: ReturnType<typeof mockApi>, url: string, method = 'GET
 }
 
 const REVIEW = `${ITEMS}/item-a/booking-review`
+const scheduled = { next_check_at: '2030-06-01T12:00:00Z' }
+const submitting = booking('b1', BookingStatus.Submitting, scheduled)
 
 describe('BookingSection', () => {
   afterEach(() => {
@@ -139,7 +142,7 @@ describe('BookingSection', () => {
   it('books only after the user reviews the terms and clicks the book button', async () => {
     const fetchMock = renderTrip(TripRole.Editor, [{ status: 200, body: itinerary(item('a')) }], {
       [`POST ${REVIEW}`]: [{ status: 200, body: review() }],
-      [`POST ${BOOKINGS}`]: [{ status: 202, body: booking('b1', BookingStatus.Submitting) }],
+      [`POST ${BOOKINGS}`]: [{ status: 202, body: submitting }],
     })
     const user = userEvent.setup()
 
@@ -171,7 +174,7 @@ describe('BookingSection', () => {
     })
     const fetchMock = renderTrip(TripRole.Editor, [{ status: 200, body: itinerary(item('a')) }], {
       [`POST ${REVIEW}`]: [{ status: 200, body: changed }],
-      [`POST ${BOOKINGS}`]: [{ status: 202, body: booking('b1', BookingStatus.Submitting) }],
+      [`POST ${BOOKINGS}`]: [{ status: 202, body: submitting }],
     })
     const user = userEvent.setup()
 
@@ -229,7 +232,7 @@ describe('BookingSection', () => {
   })
 
   it.each([
-    [BookingStatus.Submitting, {}, 'Sending to provider…'],
+    [BookingStatus.Submitting, scheduled, 'Sending to provider…'],
     [BookingStatus.Pending, { next_check_at: '2030-06-01T12:05:00Z' }, 'Pending at provider'],
     [BookingStatus.Unknown, { next_check_at: '2030-06-01T12:05:00Z' }, 'Unresolved: checking'],
     [BookingStatus.Confirmed, {}, 'Booked.'],
@@ -321,7 +324,7 @@ describe('BookingSection', () => {
   it('polls the itinerary while a booking is being sent and stops once it settles', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = renderTrip(TripRole.Editor, [
-      { status: 200, body: itinerary(item('a', [booking('b1', BookingStatus.Submitting)])) },
+      { status: 200, body: itinerary(item('a', [submitting])) },
       { status: 200, body: itinerary(item('a', [booking('b1', BookingStatus.Confirmed)])) },
     ])
     await bookingOf('a')
@@ -337,10 +340,13 @@ describe('BookingSection', () => {
 })
 
 describe('hasBookingInFlight', () => {
-  const scheduled = { next_check_at: '2030-06-01T12:05:00Z' }
+  const now = Date.parse('2030-06-01T12:06:00Z')
+  const overdue = { next_check_at: '2030-06-01T11:50:00Z' }
 
   it.each([
-    [booking('b', BookingStatus.Submitting), true],
+    [booking('b', BookingStatus.Submitting, scheduled), true],
+    [booking('b', BookingStatus.Submitting, overdue), false],
+    [booking('b', BookingStatus.Unknown, overdue), false],
     [booking('b', BookingStatus.Pending, scheduled), true],
     [booking('b', BookingStatus.Unknown, scheduled), true],
     [booking('b', BookingStatus.Unknown), false],
@@ -349,14 +355,27 @@ describe('hasBookingInFlight', () => {
     [booking('b', BookingStatus.Failed), false],
     [booking('b', BookingStatus.Rejected), false],
   ])('%#: polls only while the current booking may change on its own', (current, expected) => {
-    expect(hasBookingInFlight(itinerary(item('a', [current])))).toBe(expected)
+    expect(hasBookingInFlight(itinerary(item('a', [current])), now)).toBe(expected)
   })
 
   it('looks only at the current booking of each item', () => {
-    const settled = item('a', [
-      booking('b2', BookingStatus.Confirmed),
-      booking('b1', BookingStatus.Submitting),
-    ])
-    expect(hasBookingInFlight(itinerary(settled, item('c')))).toBe(false)
+    const settled = item('a', [booking('b2', BookingStatus.Confirmed), submitting])
+    expect(hasBookingInFlight(itinerary(settled, item('c')), now)).toBe(false)
+  })
+})
+
+describe('canCheckAgain', () => {
+  const now = Date.parse('2030-06-01T12:30:00Z')
+
+  it('offers a check for an unresolved booking whose scheduled step is long overdue', () => {
+    // The queue gave up on its job: the server accepts "check again" since no job is live.
+    const stuck = booking('b', BookingStatus.Submitting, { next_check_at: '2030-06-01T12:00:00Z' })
+    expect(canCheckAgain(stuck, now)).toBe(true)
+  })
+
+  it('does not offer it while the next step is due soon, or once settled', () => {
+    const due = booking('b', BookingStatus.Unknown, { next_check_at: '2030-06-01T12:29:00Z' })
+    expect(canCheckAgain(due, now)).toBe(false)
+    expect(canCheckAgain(booking('b', BookingStatus.Confirmed), now)).toBe(false)
   })
 })

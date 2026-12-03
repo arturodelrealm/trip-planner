@@ -98,6 +98,10 @@ async def check_booking_again(
     """Accepted: the booking's status shows the outcome once the check has run."""
     return BookingOut.model_validate(
         await service.check_booking_again(
-            session, trip_id=access.trip_id, booking_id=booking_id, clock=clock
+            session,
+            trip_id=access.trip_id,
+            booking_id=booking_id,
+            actor_id=access.user.id,
+            clock=clock,
         )
     )

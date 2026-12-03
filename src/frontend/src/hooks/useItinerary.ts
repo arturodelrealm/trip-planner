@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { BookingStatus, ErrorCode } from '../constants'
+import { ErrorCode } from '../constants'
+import { isInFlight } from '../lib/bookings'
 import { ApiError } from '../services/api'
 import {
   addItem,
@@ -18,16 +19,11 @@ export const itineraryKeys = {
 
 export const BOOKING_POLL_MS = 3000
 
-/** True while a current booking may still change on its own: it is being sent, or a check is
- * scheduled. An unresolved booking with no check scheduled waits for "Check again". */
-export function hasBookingInFlight(itinerary: Itinerary | undefined): boolean {
-  return (itinerary?.items ?? []).some(({ bookings: [current] }) => {
-    if (current === undefined) return false
-    if (current.status === BookingStatus.Submitting) return true
-    const unresolved =
-      current.status === BookingStatus.Pending || current.status === BookingStatus.Unknown
-    return unresolved && current.next_check_at !== null
-  })
+/** True while some item's current booking may still change on its own. */
+export function hasBookingInFlight(itinerary: Itinerary | undefined, now = Date.now()): boolean {
+  return (itinerary?.items ?? []).some(
+    ({ bookings: [current] }) => current !== undefined && isInFlight(current, now),
+  )
 }
 
 export function useItinerary(tripId: string) {

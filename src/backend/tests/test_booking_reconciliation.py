@@ -479,14 +479,9 @@ async def test_check_again_restarts_the_checks_of_an_exhausted_booking(
 
 @pytest.mark.parametrize(
     "status",
-    [
-        BookingStatus.CONFIRMED,
-        BookingStatus.REJECTED,
-        BookingStatus.FAILED,
-        BookingStatus.SUBMITTING,
-    ],
+    [BookingStatus.CONFIRMED, BookingStatus.REJECTED, BookingStatus.FAILED],
 )
-async def test_check_again_is_refused_for_a_booking_that_is_not_unresolved(
+async def test_check_again_is_refused_for_a_settled_booking(
     app: FastAPI,
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -517,3 +512,70 @@ async def test_check_again_for_a_booking_outside_the_trip_is_not_found(
 
     assert response.status_code == 404
     assert response.json()["code"] == ErrorCode.BOOKING_NOT_FOUND
+
+
+@pytest.mark.parametrize("status", [BookingStatus.SUBMITTING, BookingStatus.UNKNOWN])
+async def test_check_again_is_refused_while_a_job_still_works_on_the_booking(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    item_id: str,
+    clock: FrozenClock,
+    status: BookingStatus,
+) -> None:
+    booking_id = await _booking_in(db_session, shared_trip, item_id, clock, status)
+
+    response = await client.post(
+        f"/trips/{shared_trip.id}/bookings/{booking_id}/check",
+        headers=await auth_headers(client, "editor"),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == ErrorCode.BOOKING_CHECK_NOT_ALLOWED
+    assert len(await _queued(app)) == 1
+
+
+@pytest.mark.parametrize("status", [BookingStatus.SUBMITTING, BookingStatus.UNKNOWN])
+async def test_check_again_recovers_a_booking_whose_job_the_queue_gave_up_on(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    item_id: str,
+    fake: FakeTravelProvider,
+    clock: FrozenClock,
+    settings: Settings,
+    status: BookingStatus,
+) -> None:
+    booking_id = await _booking_in(db_session, shared_trip, item_id, clock, status, check=False)
+    kind = JobKind.SUBMIT_BOOKING if status == BookingStatus.SUBMITTING else JobKind.CHECK_BOOKING
+    await enqueue_job(db_session, kind, {"booking_id": booking_id, "step": 0}, clock=clock)
+    await db_session.execute(
+        update(Booking).where(Booking.id == uuid.UUID(booking_id)).values(next_check_at=clock.now())
+    )
+    await db_session.commit()
+    operation = (
+        BookingOperation.CREATE
+        if status == BookingStatus.SUBMITTING
+        else BookingOperation.GET_BY_REFERENCE
+    )
+    fake.booking_errors[operation] = [RuntimeError("bug")]  # type: ignore[list-item]
+    await _run(app, fake, clock, settings, default_max_attempts=1)
+    [dead] = await _jobs(app)
+    assert dead.status == JobStatus.FAILED
+    stuck = await _booking(app, booking_id)
+    assert (stuck.status, stuck.next_check_at) == (status, clock.now())
+
+    response = await client.post(
+        f"/trips/{shared_trip.id}/bookings/{booking_id}/check",
+        headers=await auth_headers(client, "editor"),
+    )
+
+    assert response.status_code == 202, response.text
+    # A submission nobody finishes may still have reached the provider: it is unknown now.
+    assert response.json()["status"] == BookingStatus.UNKNOWN
+    [check] = await _queued(app)
+    assert (check.kind, check.payload["step"]) == (JobKind.CHECK_BOOKING, 0)
+    await _run(app, fake, clock, settings)
+    assert (await _booking(app, booking_id)).status == BookingStatus.CONFIRMED

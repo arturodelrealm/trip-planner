@@ -238,6 +238,7 @@ async def _check(
         return StepResult(BookingOutcome.UNCERTAIN, request_id=exc.request_id), exc.retry_after
     except (
         ProviderTimeout,
+        ProviderBadRequest,
         ProviderNotFound,
         ProviderOutcomeUnknown,
         ProviderBookingConflict,

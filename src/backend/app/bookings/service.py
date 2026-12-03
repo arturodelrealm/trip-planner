@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.bookings.constants import BookingStatus
+from app.bookings.constants import TERMINAL_STATUSES, BookingOutcome, BookingStatus
 from app.bookings.models import Booking
 from app.bookings.queries import (
     get_trip_booking,
@@ -16,13 +16,15 @@ from app.bookings.queries import (
     item_not_found,
 )
 from app.bookings.schemas import BookingCreate
+from app.bookings.transitions import next_status
 from app.core.clock import Clock
 from app.core.db import constraint_name
 from app.core.errors import AppError, ErrorCode, field_error
 from app.core.money import CENT
 from app.core.request_context import current_correlation_id
 from app.itinerary.models import ItineraryItem
-from app.jobs.constants import JobKind
+from app.jobs.constants import JobKind, JobStatus
+from app.jobs.models import Job
 from app.jobs.service import enqueue_job
 from app.provider.interface import TravelProvider
 from app.provider.offers import current_offer
@@ -164,10 +166,15 @@ async def request_booking(
 
 
 async def check_booking_again(
-    session: AsyncSession, *, trip_id: uuid.UUID, booking_id: uuid.UUID, clock: Clock
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    clock: Clock,
 ) -> Booking:
-    """Queues a new reconciliation for an unresolved booking that has no check scheduled,
-    typically one whose automatic checks ran out."""
+    """Queues a new reconciliation for an unresolved booking that no job is working on:
+    its automatic checks ran out, or the queue gave up on its job."""
     await get_trip_booking(session, trip_id, booking_id)
     booking = (
         await session.execute(
@@ -177,14 +184,29 @@ async def check_booking_again(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    unresolved = booking.status in (BookingStatus.UNKNOWN, BookingStatus.PENDING)
-    if not unresolved or booking.next_check_at is not None:
+    if booking.status in TERMINAL_STATUSES or await _has_live_job(session, booking.id):
         raise AppError(
             ErrorCode.BOOKING_CHECK_NOT_ALLOWED,
             "This booking is already settled or a check is already scheduled.",
             status.HTTP_409_CONFLICT,
         )
     now = clock.now()
+    if booking.status == BookingStatus.SUBMITTING:
+        # Its submission chain is gone, and an earlier attempt may have reached the provider.
+        booking.status = next_status(BookingStatus.SUBMITTING, BookingOutcome.UNCERTAIN)
+        await record_trip_event(
+            session,
+            trip_id=trip_id,
+            kind=TripEventKind.BOOKING_STATUS_CHANGED,
+            actor_id=actor_id,
+            payload={
+                "booking_id": str(booking.id),
+                "item_id": str(booking.itinerary_item_id) if booking.itinerary_item_id else None,
+                "from": BookingStatus.SUBMITTING,
+                "to": booking.status,
+            },
+            clock=clock,
+        )
     booking.next_check_at = now
     booking.updated_at = now
     await enqueue_job(
@@ -197,6 +219,21 @@ async def check_booking_again(
     )
     await session.commit()
     return booking
+
+
+async def _has_live_job(session: AsyncSession, booking_id: uuid.UUID) -> bool:
+    """Whether a submit or check job for the booking is queued or running; a job the queue
+    gave up on is `failed` and no longer counts."""
+    live = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.kind.in_((JobKind.SUBMIT_BOOKING, JobKind.CHECK_BOOKING)),
+            Job.status.in_((JobStatus.QUEUED, JobStatus.RUNNING)),
+            Job.payload["booking_id"].astext == str(booking_id),
+        )
+        .limit(1)
+    )
+    return live is not None
 
 
 async def _existing_intent(

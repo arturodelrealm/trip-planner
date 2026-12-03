@@ -83,10 +83,10 @@ Layering: `router → service → SQLAlchemy model`. No repository layer. Read-o
 
 | File | Holds |
 |---|---|
-| `constants.py` | `JobStatus` (`queued`, `running`, `succeeded`, `failed`) and `JobKind` (production kinds; each arrives with its handler, none yet) |
+| `constants.py` | `JobStatus` (`queued`, `running`, `succeeded`, `failed`) and `JobKind` (`submit_booking`, `check_booking`) |
 | `models/job.py` | The `Job` model |
 | `service.py` | `enqueue_job` and the handler-facing types: `ClaimedJob`, `Handler`, `Registration` |
-| `registry.py` | `build_registry(settings)`: the one place that maps each kind to its handler (empty today) |
+| `registry.py` | `build_registry(settings, provider, clock)`: the one place that maps each kind to its handler |
 | `worker.py` | Claim, fenced completion and failure, backoff, the loop (`run_worker`) and the process entrypoint (`python -m app.jobs.worker`) |
 
 Feature modules import only `app.jobs.service` and `app.jobs.constants`: they enqueue and write handlers, while the worker process alone builds the registry and runs jobs.
@@ -109,7 +109,7 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 
 Interfaces use our types; vendor SDK types and HTTP details stay inside the implementation. Every implementation passes the interface's contract tests. Only the implementations listed as "now" are built.
 
-**Provider as a black box.** `app/provider/interface.py` holds the `TravelProvider` Protocol and everything that crosses it: `SearchQuery`, `Offer` (price as `Decimal`, aware datetimes), `SupplierWarning`, `SearchOutcome`, and the exceptions `ProviderUnavailable`, `ProviderTimeout`, `ProviderBadRequest`, `ProviderRateLimited(retry_after)`, each carrying the provider's `request_id`. `app/provider/http.py` implements it with the models generated from `openAPI.json` (`app/provider/contract.py`, checked by a drift test). `app/provider/factory.py` is the one place that reads `TRAVEL_PROVIDER`, builds the implementation once per app (one shared `httpx.AsyncClient`, closed on shutdown), and serves it through the `get_travel_provider` dependency. Search code never sees a URL, status code, or contract model. `tests/test_travel_provider_contract.py` runs the same suite on the test fake and on the HTTP client against the real mock.
+**Provider as a black box.** `app/provider/interface.py` holds the `TravelProvider` Protocol and everything that crosses it: `SearchQuery`, `Offer` (price as `Decimal`, aware datetimes), `SupplierWarning`, `SearchOutcome`, `BookingRequest`, `ProviderBooking`, and the exceptions `ProviderUnavailable(retry_after)`, `ProviderTimeout`, `ProviderBadRequest`, `ProviderNotFound`, `ProviderUnauthorized`, `ProviderRateLimited(retry_after)`, `ProviderOutcomeUnknown`, `ProviderOfferChanged` / `ProviderOfferUnavailable` and `ProviderBookingConflict` (with the provider's `code`), each carrying the provider's `request_id`. `app/provider/http.py` implements it with the models generated from `openAPI.json` (`app/provider/contract.py`, checked by a drift test). `app/provider/factory.py` is the one place that reads `TRAVEL_PROVIDER`, builds the implementation once per app (one shared `httpx.AsyncClient`, closed on shutdown), and serves it through the `get_travel_provider` dependency. Search code never sees a URL, status code, or contract model. `tests/test_travel_provider_contract.py` runs the same suite on the test fake and on the HTTP client against the real mock.
 
 ### Boundary enforcement
 
@@ -306,7 +306,11 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
    - Each job run does one step, then enqueues the next step in the same transaction as the booking update. `Retry-After` is therefore honored exactly, and a booking has at most one follow-up job.
    - Backoff is deterministic: `min(BOOKING_POLL_MAX_SECONDS, BOOKING_POLL_BASE_SECONDS × 2^step)`, which is 5 s doubling, capped at 300 s.
    - After `BOOKING_MAX_CHECKS` (8) steps nothing more is scheduled. The booking **keeps its status**, with `next_check_at` null. It is never converted to `failed` without evidence.
-6. **Check again.** `POST /trips/{id}/bookings/{booking_id}/check` (editor+) works only for an `unknown` or `pending` booking with no check scheduled. It sets `next_check_at` and enqueues `check_booking {step: 0}` in one transaction, and returns 202. In any other case it returns 409 `BOOKING_CHECK_NOT_ALLOWED`.
+6. **Check again.** `POST /trips/{id}/bookings/{booking_id}/check` (editor+) works for an unresolved booking (`submitting`, `unknown` or `pending`) that no submit or check job is queued or running for. That covers checks that ran out, and a chain the queue gave up on (repeated crashes, a 401, a long database outage).
+   - It sets `next_check_at` and enqueues `check_booking {step: 0}` in one transaction, and returns 202.
+   - A `submitting` booking becomes `unknown` first: its submission may have reached the provider, so only a check can tell.
+   - In any other case it returns 409 `BOOKING_CHECK_NOT_ALLOWED`.
+   - The UI offers the button when nothing is scheduled, or when the scheduled step is more than 10 minutes overdue, and stops polling then. The server's job lookup is what decides.
 
 **State changes are guarded twice.**
 
@@ -370,7 +374,7 @@ Concurrent workers skip each other's rows instead of waiting, and no lock is hel
 - A kind with no registered handler is `failed` at once (`unknown job kind: …`), never skipped or retried.
 - Cancellation (a hard stop) is not a failure: the job stays `running` and is rerun after its lease.
 
-**A job's `failed` status is internal.** It means the queue gave up, not that the business operation failed. It is never mapped to a domain outcome: a booking whose handler gives up stays `unknown` until the provider says otherwise.
+**A job's `failed` status is internal.** It means the queue gave up, not that the business operation failed. It is never mapped to a domain outcome: a booking whose job the queue gives up on keeps its status. Its chain of follow-up jobs ends there, so "check again" (§10) is accepted for any unresolved booking that has no queued or running job, and the UI offers it once the booking's scheduled step is long overdue.
 
 **Registry.** `build_registry(settings, provider, clock)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). The worker process builds the `TravelProvider` from settings and closes it on exit. Kinds: `submit_booking` and `check_booking` (§10), both with the default attempt limit; the booking's own step count, not the job's attempts, decides when a booking stops being retried.
 
@@ -527,3 +531,4 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 | 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |
 | 6 | Sharing | **Decided:** organizer grants viewer or editor by username; organizer membership locked; membership changes are versioned trip writes (§5) |
 | 7 | Job queue | **Decided:** our own `jobs` table rather than a library, so enqueue joins the caller's SQLAlchemy transaction on asyncpg. `SKIP LOCKED` claim, fixed 300 s lease without heartbeat, fenced completion on `attempts`, equal-jitter backoff, per-kind max attempts, one job at a time per worker, rows kept (§12) |
+| 8 | Booking steps | **Decided:** one provider interaction per job run; the next step is a new job enqueued with the booking update, at `now + max(Retry-After, backoff)`. Two kinds, `submit_booking` and `check_booking`; `next_check_at` on the booking; exhaustion keeps the status; "check again" when no job is live; bookings outside the trip version guard (§10) |
