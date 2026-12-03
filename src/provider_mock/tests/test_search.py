@@ -2,6 +2,7 @@ import re
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from tests.conftest import client_for, search
@@ -39,7 +40,7 @@ async def test_failing_supplier_makes_only_its_route_partial(client: httpx.Async
             "message": "The supplier did not respond in time.",
         }
     ]
-    assert {o["providerId"] for o in body["offers"]} == {"costa-express"}
+    assert {o["providerId"] for o in body["offers"]} == {"costa-express", "litoral-buses"}
 
     other_route = await search(
         client, category="transport", origin="Santiago", destination="San Pedro de Atacama"
@@ -71,10 +72,13 @@ async def test_rate_limited_single_supplier_query_is_429_with_retry_after(
     client: httpx.AsyncClient,
 ) -> None:
     await client.post("/_control/suppliers/altiplano-lodges", json={"behavior": "rate_limited"})
-    response = await search(client, providerId="altiplano-lodges")
-    assert response.status_code == 429
-    assert response.json()["code"] == "RATE_LIMITED"
-    assert int(response.headers["Retry-After"]) > 0
+    # altiplano-lodges is the only accommodation supplier in San Pedro de Atacama, so the
+    # search without providerId queries it alone too.
+    for overrides in ({"providerId": "altiplano-lodges"}, {}):
+        response = await search(client, **overrides)
+        assert response.status_code == 429, overrides
+        assert response.json()["code"] == "RATE_LIMITED"
+        assert int(response.headers["Retry-After"]) > 0
 
 
 async def test_invalid_searches_are_400_with_the_contract_error_shape(
@@ -116,3 +120,41 @@ async def test_location_names_match_ignoring_case_and_accents(client: httpx.Asyn
     assert loose.status_code == 200
     assert [o["id"] for o in loose.json()["offers"]] == [o["id"] for o in exact.json()["offers"]]
     assert {o["destination"] for o in loose.json()["offers"]} == {"Valparaíso"}
+
+
+@pytest.mark.parametrize(
+    ("category", "destination", "origin"),
+    [
+        ("transport", "Valparaíso", "Santiago"),
+        ("transport", "San Pedro de Atacama", "Santiago"),
+        ("transport", "Puerto Natales", "Santiago"),
+        ("accommodation", "Santiago", None),
+        ("accommodation", "Valparaíso", None),
+        ("accommodation", "San Pedro de Atacama", None),
+        ("accommodation", "Puerto Natales", None),
+        ("activity", "Valparaíso", None),
+        ("activity", "San Pedro de Atacama", None),
+        ("activity", "Puerto Natales", None),
+    ],
+)
+async def test_each_stocked_destination_offers_several_options_to_compare(
+    client: httpx.AsyncClient, category: str, destination: str, origin: str | None
+) -> None:
+    route = {"origin": origin} if origin else {}
+    response = await search(client, category=category, destination=destination, **route)
+    offers = response.json()["offers"]
+    assert len(offers) >= 3
+    assert len({o["price"]["amount"] for o in offers}) == len(offers)
+
+
+async def test_stays_in_atacama_and_valparaiso_each_come_from_a_single_supplier(
+    client: httpx.AsyncClient,
+) -> None:
+    # Rate limiting that one supplier must fail the whole search with 429, and
+    # applications rely on the other destination's stays staying available meanwhile.
+    for destination, supplier in (
+        ("San Pedro de Atacama", "altiplano-lodges"),
+        ("Valparaíso", "cordillera-stays"),
+    ):
+        offers = (await search(client, destination=destination)).json()["offers"]
+        assert {o["providerId"] for o in offers} == {supplier}
