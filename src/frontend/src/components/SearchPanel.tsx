@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
-import { SearchCategory, SearchStatus, TripRole } from '../constants'
+import { PriceBasis, SearchCategory, SearchStatus, TripRole } from '../constants'
 import { useAddItem, useItinerary } from '../hooks/useItinerary'
 import { useSearch } from '../hooks/useSearch'
 import { formatInstant, isPast } from '../lib/dates'
@@ -98,7 +98,7 @@ export function SearchPanel({ trip }: { trip: Trip }) {
   return (
     <section aria-labelledby="search-heading">
       <h2 id="search-heading">Search options</h2>
-      <form aria-label="Search options" onSubmit={handleSubmit}>
+      <form aria-label="Search options" className="search-form" onSubmit={handleSubmit}>
         <label>
           Category
           <select
@@ -249,7 +249,12 @@ function OfferView({ offer, addControls }: { offer: Offer; addControls: AddContr
         traveler(s)
       </p>
       <p>
-        <span className="badge">{expired ? 'Expired estimate' : 'Estimate'}</span>{' '}
+        <span
+          className="badge"
+          data-status={expired ? PriceBasis.ExpiredEstimate : PriceBasis.Estimate}
+        >
+          {expired ? 'Expired estimate' : 'Estimate'}
+        </span>{' '}
         {formatMoney(offer.price, offer.currency)} total
         {' · '}
         {offer.available ? 'Available' : 'Unavailable'}
@@ -271,6 +276,7 @@ function OfferView({ offer, addControls }: { offer: Offer; addControls: AddContr
         ) : (
           <button
             type="button"
+            className="primary"
             disabled={addControls.busy}
             onClick={() => addControls.add(offer)}
             aria-label={`Add “${offer.title}” to the itinerary`}

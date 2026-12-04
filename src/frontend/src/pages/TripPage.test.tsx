@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { ErrorCode, TripRole } from '../constants'
@@ -39,6 +40,42 @@ describe('TripPage', () => {
     expect(screen.getByText('1,234,567,890.12 USD')).toBeInTheDocument()
     expect(screen.getByText(TripRole.Editor)).toBeInTheDocument()
     expect(screen.getByText('4')).toBeInTheDocument()
+  })
+
+  it('opens the itinerary first and switches sections through tabs kept in the URL', async () => {
+    signedIn()
+    const trip = tripFixture({ role: TripRole.Viewer })
+    mockApi({
+      [`GET /api/trips/${trip.id}`]: [{ status: 200, body: trip }],
+      [`GET /api/trips/${trip.id}/members`]: [
+        { status: 200, body: { trip_version: 1, members: [] } },
+      ],
+      [`GET /api/trips/${trip.id}/documents`]: [{ status: 200, body: [] }],
+      [`GET /api/trips/${trip.id}/items`]: [{ status: 200, body: itineraryFixture() }],
+    })
+    renderApp(`${Paths.trip(trip.id)}?tab=details`)
+
+    // A viewer has no details tab, so the requested one falls back to the itinerary.
+    const tabs = within(await screen.findByRole('tablist', { name: 'Trip sections' }))
+    expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Itinerary & budget',
+      'Search options',
+      'Members',
+      'Documents',
+    ])
+    expect(tabs.getByRole('tab', { name: 'Itinerary & budget' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(await screen.findByRole('heading', { name: 'Itinerary' })).toBeInTheDocument()
+
+    await userEvent.click(tabs.getByRole('tab', { name: 'Documents' }))
+    expect(screen.getByRole('heading', { name: 'Trip documents' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Itinerary' })).not.toBeInTheDocument()
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(tabs.getByRole('tab', { name: 'Itinerary & budget' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Itinerary' })).toBeInTheDocument()
   })
 
   it('shows "Trip not found" for a trip the user cannot see', async () => {

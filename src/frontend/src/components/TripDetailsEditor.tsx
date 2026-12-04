@@ -47,6 +47,7 @@ export function TripDetailsEditor({ trip }: { trip: Trip }) {
         {saved && <p role="status">{saved}</p>}
         <button
           type="button"
+          className="primary"
           onClick={() => {
             setSaved(null)
             updateTrip.reset()

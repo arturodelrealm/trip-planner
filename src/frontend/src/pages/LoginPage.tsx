@@ -30,6 +30,9 @@ export function LoginPage() {
 
   return (
     <main className="narrow">
+      <p className="brand-mark" aria-hidden="true">
+        ✈ Travel planner
+      </p>
       <h1>Sign in</h1>
       <form onSubmit={(event) => void handleSubmit(event)}>
         <label>

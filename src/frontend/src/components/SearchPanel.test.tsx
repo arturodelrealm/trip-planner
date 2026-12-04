@@ -83,7 +83,7 @@ function renderSearch(
     [`POST ${SEARCH}`]: [response],
     ...routes,
   })
-  renderApp(Paths.trip(trip.id))
+  renderApp(`${Paths.trip(trip.id)}?tab=search`)
   return fetchMock
 }
 
