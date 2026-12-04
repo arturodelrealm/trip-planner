@@ -1,7 +1,7 @@
 """add_trip_updated_event_kind
 
 Revision ID: c557b5eb7f08
-Revises: ebe486759f50
+Revises: 02296248235c
 Create Date: 2026-12-04 01:45:32.294318
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "c557b5eb7f08"
-down_revision: str | Sequence[str] | None = "ebe486759f50"
+down_revision: str | Sequence[str] | None = "02296248235c"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
