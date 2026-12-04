@@ -117,3 +117,45 @@ async def test_session_tokens_are_stored_only_as_hashes(
     assert len(stored) == 1
     assert token not in stored[0]
     assert len(stored[0]) == 64
+
+
+async def test_register_creates_a_user_who_is_signed_in_and_can_log_in_again(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/auth/register", json={"username": "  NewUser ", "password": "a-new-secret"}
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["user"]["username"] == "newuser"
+    me = await client.get("/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert me.json()["username"] == "newuser"
+
+    login = await client.post(
+        "/auth/login", json={"username": "newuser", "password": "a-new-secret"}
+    )
+    assert login.status_code == 200
+
+
+async def test_register_rejects_a_taken_username_ignoring_case(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post(
+        "/auth/register", json={"username": "Editor", "password": "another-secret"}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "USERNAME_TAKEN"
+    login = await client.post("/auth/login", json={"username": "editor", "password": "editor-demo"})
+    assert login.status_code == 200
+
+
+async def test_register_rejects_a_blank_username_and_a_short_password(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.post("/auth/register", json={"username": "   ", "password": "short"})
+
+    assert response.status_code == 422
+    fields = {item["field"] for item in response.json()["details"]["fields"]}
+    assert fields == {"body.username", "body.password"}

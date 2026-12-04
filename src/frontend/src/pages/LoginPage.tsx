@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 
 import { useAuth } from '../hooks/useAuth'
 import { Paths } from '../routes'
@@ -63,6 +63,9 @@ export function LoginPage() {
           {pending ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <p>
+        No account? <Link to={Paths.register}>Create one</Link>
+      </p>
     </main>
   )
 }

@@ -83,6 +83,8 @@ Local test identities created by the seed (`python -m app.seed`, idempotent). Th
 
 The seed also creates the demo trip "Atacama and Valparaíso team trip" (San Pedro de Atacama and Valparaíso, 2031-01-10 to 2031-01-14, 3 travelers, 3000.00 USD) with the memberships above. Its destinations are in the provider mock catalog, so searches from it return offers. The seed finds the trip by name: a database seeded before this change keeps the old Lisbon trip too; `make reset` then `make up` starts clean. Re-running the seed creates nothing new and restores missing memberships. Any user can create more trips and becomes their organizer. Sign in with `POST /auth/login`; send the returned token as `Authorization: Bearer <token>`.
 
+To add your own user, choose **Create one** on the sign-in page (or `POST /auth/register` with a username and a password of at least 8 characters). The new user is signed in at once and belongs to no trip until they create one or an organizer adds them.
+
 ## Provider mock
 
 `src/provider_mock` implements [openAPI.json](openAPI.json) under `/v1` and is the travel provider the application uses at runtime. It has its own PostgreSQL database (`provider_mock`). Send `Authorization: Bearer travel-demo-token`; `other-demo-token` is a second caller, whose bookings and keys are separate.

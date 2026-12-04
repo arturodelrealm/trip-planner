@@ -19,6 +19,13 @@ export function login(username: string, password: string): Promise<LoginResponse
   })
 }
 
+export function register(username: string, password: string): Promise<LoginResponse> {
+  return apiFetch<LoginResponse>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
 export function logout(): Promise<undefined> {
   return apiFetch<undefined>('/auth/logout', { method: 'POST' })
 }
