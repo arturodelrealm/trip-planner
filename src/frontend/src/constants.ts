@@ -76,6 +76,7 @@ export const IssueCode = {
   OutsideTripDates: 'OUTSIDE_TRIP_DATES',
   TravelersMismatch: 'TRAVELERS_MISMATCH',
   NightsWithoutAccommodation: 'NIGHTS_WITHOUT_ACCOMMODATION',
+  BudgetExceeded: 'BUDGET_EXCEEDED',
 } as const
 export type IssueCode = (typeof IssueCode)[keyof typeof IssueCode]
 

@@ -21,13 +21,16 @@ class ItemCreate(BaseModel):
 
 class ItemOut(BaseModel):
     """`offer` is the last quote: an estimate, never a booking. `offer.price` is the total
-    for the party and the whole option."""
+    for the party and the whole option. `price` is what the item counts toward the totals:
+    the accepted price of its current booking when `price_basis` is confirmed, pending or
+    unknown, otherwise the last quote."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     offer: OfferOut
     price_basis: PriceBasis
+    price: MoneyAmount
     quoted_at: datetime
     # Every booking attempt of the item, newest first; the first one is the current booking.
     bookings: list[BookingOut]
@@ -42,12 +45,31 @@ class IssueOut(BaseModel):
     dates: list[date]
 
 
+class BudgetOut(BaseModel):
+    """Subtotals per price basis and the totals are exact sums of line prices.
+    `outstanding_estimates` is estimate plus expired estimate; `projected_total` counts every
+    line; `budget_remaining` is negative when over budget. `projected_per_traveler` is rounded
+    half-up to cents for display only."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    budget_amount: MoneyAmount
+    confirmed: MoneyAmount
+    pending: MoneyAmount
+    unknown: MoneyAmount
+    estimate: MoneyAmount
+    expired_estimate: MoneyAmount
+    outstanding_estimates: MoneyAmount
+    projected_total: MoneyAmount
+    budget_remaining: MoneyAmount
+    projected_per_traveler: MoneyAmount
+    currency: Currency = Currency.USD
+
+
 class ItineraryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     trip_version: int
     items: list[ItemOut]
     issues: list[IssueOut]
-    # The sum of the items' quoted prices; an estimate, not a confirmed cost.
-    estimated_total: MoneyAmount
-    currency: Currency = Currency.USD
+    budget: BudgetOut

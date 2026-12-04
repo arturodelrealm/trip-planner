@@ -192,7 +192,11 @@ async def test_the_itinerary_embeds_each_items_bookings_and_prices_by_the_curren
         tour_item: [],
         cruise_item: [],
     }
-    assert body["estimated_total"] == before["estimated_total"] == "570.00"
+    assert tour["price"] == "420.00"
+    assert cruise["price"] == "150.00"
+    assert body["budget"]["confirmed"] == "420.00"
+    assert body["budget"]["estimate"] == "150.00"
+    assert body["budget"]["projected_total"] == before["budget"]["projected_total"] == "570.00"
     assert body["issues"] == before["issues"]
 
 

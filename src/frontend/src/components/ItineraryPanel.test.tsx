@@ -6,7 +6,7 @@ import { Currency, ErrorCode, IssueCode, PriceBasis, SearchCategory, TripRole } 
 import { Paths } from '../routes'
 import type { ItineraryItem } from '../services/itinerary'
 import type { Offer } from '../services/search'
-import { itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
+import { budgetFixture, itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
 import { mockApi, renderApp, signedIn } from '../test/render'
 
 const trip = tripFixture()
@@ -40,6 +40,7 @@ function item(id: string, overrides: Partial<ItineraryItem> = {}): ItineraryItem
     id: `item-${id}`,
     offer: offer(id),
     price_basis: PriceBasis.Estimate,
+    price: '420.00',
     quoted_at: '2030-06-01T12:00:00Z',
     bookings: [],
     ...overrides,
@@ -52,6 +53,7 @@ const saved = itineraryFixture({
     item('a'),
     item('b', {
       price_basis: PriceBasis.ExpiredEstimate,
+      price: '80.50',
       offer: offer('b', { price: '80.50' }),
     }),
   ],
@@ -69,7 +71,14 @@ const saved = itineraryFixture({
       dates: ['2030-06-12'],
     },
   ],
-  estimated_total: '500.50',
+  budget: budgetFixture({
+    estimate: '420.00',
+    expired_estimate: '80.50',
+    outstanding_estimates: '500.50',
+    projected_total: '500.50',
+    budget_remaining: '1999.50',
+    projected_per_traveler: '166.83',
+  }),
 })
 
 function renderTrip(role: TripRole, routes: Parameters<typeof mockApi>[0] = {}) {
@@ -89,7 +98,7 @@ async function itemList() {
 }
 
 describe('ItineraryPanel', () => {
-  it('shows schedules, price basis, freshness, issues, the estimated total, and the rules', async () => {
+  it('shows schedules, price basis, freshness, issues, the budget, and the rules', async () => {
     renderTrip(TripRole.Viewer)
 
     const items = await itemList()
@@ -101,12 +110,103 @@ describe('ItineraryPanel', () => {
     expect(items.getByText('Expired estimate')).toBeInTheDocument()
     expect(items.getByText(/80\.50 USD total/)).toBeInTheDocument()
     expect(items.getByText(/price was valid until 2030-06-01 12:15 UTC/)).toBeInTheDocument()
-    expect(screen.getByText('500.50 USD')).toBeInTheDocument()
-    expect(screen.getByText(/an estimate, not a confirmed cost/)).toBeInTheDocument()
+    expect(screen.queryByText(/Estimated total/)).not.toBeInTheDocument()
     const issues = within(screen.getByRole('list', { name: 'Itinerary issues' }))
     expect(issues.getByText(/Option b" expired/)).toBeInTheDocument()
     expect(issues.getByText(/Nights: 2030-06-12\./)).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Scheduling rules' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Pricing rules' })).toHaveTextContent(
+      'rounded half up to the cent',
+    )
+  })
+
+  it('shows every budget figure exactly as the backend sent it, including an overrun', async () => {
+    // Deliberately inconsistent figures: any arithmetic in the UI would show a different value.
+    const budget = budgetFixture({
+      budget_amount: '1000.00',
+      confirmed: '11.11',
+      pending: '22.22',
+      unknown: '33.33',
+      estimate: '44.44',
+      expired_estimate: '55.55',
+      outstanding_estimates: '66.66',
+      projected_total: '1000.01',
+      budget_remaining: '-0.01',
+      projected_per_traveler: '333.34',
+    })
+    renderTrip(TripRole.Viewer, {
+      [`GET ${ITEMS}`]: [
+        {
+          status: 200,
+          body: itineraryFixture({
+            items: [item('a')],
+            budget,
+            issues: [
+              {
+                code: IssueCode.BudgetExceeded,
+                message: 'The projected total of USD 1000.01 exceeds the budget of USD 1000.00.',
+                item_ids: [],
+                dates: [],
+              },
+            ],
+          }),
+        },
+      ],
+    })
+
+    const figures = within(await screen.findByLabelText('Budget'))
+    const pairs = Object.fromEntries(
+      figures
+        .getAllByRole('term')
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    )
+    expect(pairs).toEqual({
+      Budget: '1,000.00 USD',
+      Confirmed: '11.11 USD',
+      Pending: '22.22 USD',
+      'Unknown outcome': '33.33 USD',
+      Estimates: '44.44 USD',
+      'Expired estimates': '55.55 USD',
+      'Outstanding estimates': '66.66 USD',
+      'Projected total': '1,000.01 USD',
+      'Budget remaining': '-0.01 USD',
+      'Per traveler': 'about 333.34 USD (display only; totals are exact)',
+    })
+    expect(
+      within(screen.getByRole('list', { name: 'Itinerary issues' })).getByText(
+        /exceeds the budget/,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the backend line price and the last quote only when a booked price differs', async () => {
+    renderTrip(TripRole.Viewer, {
+      [`GET ${ITEMS}`]: [
+        {
+          status: 200,
+          body: itineraryFixture({
+            items: [
+              item('a', {
+                price_basis: PriceBasis.Confirmed,
+                price: '150.00',
+                offer: offer('a', { price: '120.00' }),
+              }),
+              item('b', { price_basis: PriceBasis.Confirmed, price: '420.00' }),
+              item('c', { price_basis: PriceBasis.Pending, price: '99.00' }),
+              item('d', { price: '77.00', offer: offer('d', { price: '76.00' }) }),
+            ],
+          }),
+        },
+      ],
+    })
+
+    const [booked, same, pending, estimate] = (await itemList()).getAllByRole('listitem')
+    expect(booked).toHaveTextContent('Booked at 150.00 USD total (last quote 120.00 USD')
+    expect(same).toHaveTextContent('Booked at 420.00 USD total')
+    expect(same).not.toHaveTextContent('last quote')
+    expect(pending).toHaveTextContent('Accepted at 99.00 USD total (last quote 420.00 USD')
+    expect(estimate).toHaveTextContent('77.00 USD total')
+    expect(estimate).not.toHaveTextContent(/Booked at|Accepted at|76\.00/)
   })
 
   it('shows no editing controls to a viewer', async () => {

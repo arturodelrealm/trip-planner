@@ -4,7 +4,9 @@ access tied to membership, and failures reported as tool errors rather than empt
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -17,6 +19,7 @@ from mcp.types import CallToolResult, TextContent
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bookings.constants import BookingStatus
 from app.core.errors import ErrorCode
 from app.itinerary import queries as itinerary_queries
 from app.planning.itinerary import IssueCode, PriceBasis
@@ -24,15 +27,29 @@ from app.provider.interface import Category, ProviderUnavailable, SearchQuery
 from app.search.constants import SearchStatus
 from app.trips.constants import TripRole
 from app.trips.models import TripMember
-from tests.conftest import FrozenClock, SharedTrip, insert_item, login_token
+from tests.conftest import (
+    FrozenClock,
+    SharedTrip,
+    auth_headers,
+    insert_booking,
+    insert_item,
+    login_token,
+)
 from tests.fake_provider import FakeTravelProvider, make_offer
 
-READ_ONLY_TOOLS = {"list_trips", "get_trip", "get_itinerary_issues", "search_offers"}
+READ_ONLY_TOOLS = {
+    "list_trips",
+    "get_trip",
+    "get_itinerary_issues",
+    "search_offers",
+    "get_budget",
+}
 
 # Arguments for every trip-scoped tool; a new tool must be added here to be covered.
 TRIP_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     "get_trip": {},
     "get_itinerary_issues": {},
+    "get_budget": {},
     "search_offers": {"category": Category.ACCOMMODATION},
 }
 
@@ -218,8 +235,63 @@ async def test_get_trip_reports_quotes_as_estimates_with_their_validity(
     [item] = detail["itinerary"]["items"]
     assert item["price_basis"] == PriceBasis.EXPIRED_ESTIMATE
     assert item["offer"]["price"] == "420.50"
-    assert detail["itinerary"]["estimated_total"] == "420.50"
+    assert detail["itinerary"]["budget"]["projected_total"] == "420.50"
     assert IssueCode.EXPIRED_QUOTE in [issue["code"] for issue in issues["result"]]
+
+
+async def test_get_budget_matches_the_itinerary_and_shows_booked_and_quoted_prices(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    clock: FrozenClock,
+) -> None:
+    query = SearchQuery(
+        category=Category.ACTIVITY,
+        destination="Lisbon",
+        starts_on=date(2030, 6, 11),
+        ends_on=date(2030, 6, 11),
+        travelers=3,
+    )
+    booked = make_offer(query, offer_id="booked", price="120.00")
+    booked_id = await insert_item(db_session, shared_trip.id, booked, clock.now())
+    await insert_booking(
+        db_session,
+        shared_trip.id,
+        booked_id,
+        replace(booked, price=Decimal("150.00")),
+        BookingStatus.CONFIRMED,
+        clock.now(),
+    )
+    # Over the 2500.00 budget of the shared trip.
+    await insert_item(
+        db_session, shared_trip.id, make_offer(query, offer_id="big", price="2400.00"), clock.now()
+    )
+    rest = (
+        await client.get(
+            f"/trips/{shared_trip.id}/items", headers=await auth_headers(client, "viewer")
+        )
+    ).json()
+
+    async with mcp_client(app, await _token(client, "viewer")) as mcp:
+        detail = _structured(await mcp.call_tool("get_budget", {"trip_id": shared_trip.id}))
+        issues = _structured(
+            await mcp.call_tool("get_itinerary_issues", {"trip_id": shared_trip.id})
+        )
+
+    assert detail["budget"] == rest["budget"]
+    assert [(line["item_id"], line["price_basis"], line["price"]) for line in detail["lines"]] == [
+        (item["id"], item["price_basis"], item["price"]) for item in rest["items"]
+    ]
+    line = next(line for line in detail["lines"] if line["item_id"] == booked_id)
+    assert (line["price_basis"], line["price"], line["quoted_price"]) == (
+        PriceBasis.CONFIRMED,
+        "150.00",
+        "120.00",
+    )
+    assert detail["budget"]["confirmed"] == "150.00"
+    assert detail["budget"]["budget_remaining"] == "-50.00"
+    assert IssueCode.BUDGET_EXCEEDED in [issue["code"] for issue in issues["result"]]
 
 
 async def test_search_offers_reports_failed_and_partial_destinations(
