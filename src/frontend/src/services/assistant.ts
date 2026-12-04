@@ -69,6 +69,8 @@ export function askAssistant(
       throw await errorFrom(response)
     },
     onmessage(message) {
+      // Keep-alive comments sent while a turn is slow arrive as messages with no data.
+      if (!message.data) return
       const data: unknown = JSON.parse(message.data)
       if (message.event === AssistantEvent.Tool) handlers.onTool((data as { tool: string }).tool)
       else if (message.event === AssistantEvent.Answer) handlers.onAnswer(data as AssistantAnswer)
