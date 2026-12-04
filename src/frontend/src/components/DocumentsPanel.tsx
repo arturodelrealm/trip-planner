@@ -35,6 +35,7 @@ export function DocumentsPanel({ tripId, role }: { tripId: string; role: TripRol
       {canGenerate && (
         <button
           type="button"
+          className="primary"
           disabled={requestDocument.isPending}
           onClick={() => requestDocument.mutate(null)}
         >
@@ -54,7 +55,7 @@ export function DocumentsPanel({ tripId, role }: { tripId: string; role: TripRol
       )}
       {documents.data?.length === 0 && <p className="muted">No documents yet.</p>}
       {documents.data && documents.data.length > 0 && (
-        <ul aria-label="Documents">
+        <ul aria-label="Documents" className="document-list">
           {documents.data.map((document) => (
             <DocumentRow
               key={document.id}
@@ -87,7 +88,10 @@ function DocumentRow({
   return (
     <li>
       <strong>Trip version {document.trip_version}</strong>, as of{' '}
-      {formatInstant(document.snapshot_at)} — <span>{STATUS_LABELS[document.status]}</span>
+      {formatInstant(document.snapshot_at)} —{' '}
+      <span className="badge" data-status={document.status}>
+        {STATUS_LABELS[document.status]}
+      </span>
       {document.outdated && <span className="muted"> (the trip has changed since)</span>}
       {document.status === DocumentStatus.Failed && document.failure_message && (
         <span className="error"> {document.failure_message}</span>

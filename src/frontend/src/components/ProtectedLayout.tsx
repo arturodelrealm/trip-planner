@@ -11,7 +11,7 @@ export function ProtectedLayout() {
     <>
       <header className="app-header">
         <Link to={Paths.trips} className="brand">
-          Travel planner
+          <span aria-hidden="true">✈</span> Travel planner
         </Link>
         <span>
           Signed in as <strong>{user.display_name}</strong>{' '}

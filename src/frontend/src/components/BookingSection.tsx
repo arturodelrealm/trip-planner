@@ -149,7 +149,9 @@ export function BookingSection({
     <div aria-label={`Booking of “${item.offer.title}”`}>
       {current && (
         <p>
-          <span className="badge">{STATUS_LABELS[current.status]}</span>{' '}
+          <span className="badge" data-status={current.status}>
+            {STATUS_LABELS[current.status]}
+          </span>{' '}
           {formatMoney(current.accepted_price, current.currency)} accepted · {statusText(current)}{' '}
           {canEdit && checkAgainOffered && (
             <button
@@ -170,7 +172,12 @@ export function BookingSection({
       )}
       {canEdit && !active && review === null && (
         <p>
-          <button type="button" disabled={reviewBooking.isPending} onClick={startReview}>
+          <button
+            type="button"
+            className="primary"
+            disabled={reviewBooking.isPending}
+            onClick={startReview}
+          >
             Review &amp; book
           </button>
         </p>
@@ -193,6 +200,7 @@ export function BookingSection({
           <p>
             <button
               type="button"
+              className="primary"
               disabled={!review.can_book || requestBooking.isPending}
               onClick={() => book(review)}
             >

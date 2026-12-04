@@ -10,7 +10,9 @@ export function TripsPage() {
     <>
       <div className="page-title">
         <h1>Your trips</h1>
-        <Link to={Paths.newTrip}>New trip</Link>
+        <Link to={Paths.newTrip} className="button">
+          New trip
+        </Link>
       </div>
       {trips.isPending && <p className="muted">Loading trips…</p>}
       {trips.isError && (
@@ -27,10 +29,12 @@ export function TripsPage() {
             <li key={trip.id}>
               <Link to={Paths.trip(trip.id)}>{trip.name}</Link>
               <span>{trip.destinations.join(', ')}</span>
-              <span>
+              <span className="muted">
                 {trip.starts_on} → {trip.ends_on}
               </span>
-              <span className="muted">{trip.role}</span>
+              <span className="badge" data-status={trip.role}>
+                {trip.role}
+              </span>
             </li>
           ))}
         </ul>
