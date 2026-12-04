@@ -1,0 +1,15 @@
+# CI only, layered on docker-compose.yml through COMPOSE_FILE: backs the dependency cache
+# volumes with runner directories so actions/cache can restore and save them between runs.
+volumes:
+  uv_cache:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${CI_CACHE_DIR:?set CI_CACHE_DIR}/uv
+  frontend_node_modules:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${CI_CACHE_DIR:?set CI_CACHE_DIR}/node_modules

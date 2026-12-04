@@ -82,6 +82,8 @@ Everything runs in Docker; the host needs only Docker (and `make`, optional).
 
 `make <target>`; without make: `./task.sh <target>` (Git Bash) or `.\tasks.ps1 <target>` (PowerShell). Layers not bootstrapped yet are skipped with a message.
 
+CI ([`.github/workflows/checks.yml`](../.github/workflows/checks.yml)) runs the same checks through `./task.sh` on every pull request and every push to `main`: Python static checks and `check-migrations`, backend tests and `eval`, mock tests and `contract-test`, and the frontend checks, each group in its own job. It needs no secrets; `eval-llm` never runs there. A PR is ready only when CI is green.
+
 ## Bootstrapping a project
 
 Generate scaffolding with its tool; do not hand-write it:
