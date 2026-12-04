@@ -236,7 +236,12 @@ async def test_a_stale_version_is_a_conflict_and_changes_nothing(
 
     assert response.status_code == 409
     assert response.json()["code"] == ErrorCode.VERSION_CONFLICT
-    assert response.json()["details"] == {"current_version": 2}
+    details = response.json()["details"]
+    assert details["current_version"] == 2
+    assert [(event["kind"], event["trip_version"]) for event in details["events"]] == [
+        (TripEventKind.ITEM_ADDED, 2)
+    ]
+    assert details["events"][0]["payload"]["offer_id"] == "first"
     assert await trip_state(db_session, shared_trip.id) == before
 
 

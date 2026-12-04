@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { SearchCategory, SearchStatus, TripRole } from '../constants'
-import { itineraryErrorMessage, useAddItem, useItinerary } from '../hooks/useItinerary'
+import { useAddItem, useItinerary } from '../hooks/useItinerary'
 import { useSearch } from '../hooks/useSearch'
 import { formatInstant, isPast } from '../lib/dates'
 import { formErrors } from '../lib/formErrors'
@@ -9,6 +9,7 @@ import { formatMoney } from '../lib/money'
 import type { Offer, ResultGroup, SearchRequest } from '../services/search'
 import type { Trip } from '../services/trips'
 import { Field } from './Field'
+import { SaveError } from './SaveError'
 
 const CATEGORY_LABELS: Record<SearchCategory, string> = {
   [SearchCategory.Transport]: 'Transport',
@@ -22,7 +23,7 @@ const SEARCH_FIELDS = ['origin', 'starts_on', 'ends_on', 'travelers', 'destinati
 interface AddOutcome {
   offerId: string
   message: string
-  failed: boolean
+  error: Error | null
 }
 
 /** Adding an offer, for editors and organizers; absent for viewers. */
@@ -30,6 +31,7 @@ interface AddControls {
   addedOfferIds: Set<string>
   busy: boolean
   outcome: AddOutcome | null
+  version: number
   add: (offer: Offer) => void
 }
 
@@ -44,6 +46,7 @@ function useAddControls(trip: Trip): AddControls | null {
     addedOfferIds: new Set(itinerary.data.items.map((item) => item.offer.id)),
     busy: addItem.isPending,
     outcome,
+    version,
     add: (offer) => {
       setOutcome(null)
       addItem.mutate(
@@ -57,14 +60,9 @@ function useAddControls(trip: Trip): AddControls | null {
               price === offer.price
                 ? 'Added to the itinerary.'
                 : `Added to the itinerary. The price was updated from ${formatMoney(offer.price, offer.currency)} to ${formatMoney(price, offer.currency)}.`
-            setOutcome({ offerId: offer.id, message, failed: false })
+            setOutcome({ offerId: offer.id, message, error: null })
           },
-          onError: (error) =>
-            setOutcome({
-              offerId: offer.id,
-              message: `Not added: ${itineraryErrorMessage(error)}`,
-              failed: true,
-            }),
+          onError: (error) => setOutcome({ offerId: offer.id, message: '', error }),
         },
       )
     },
@@ -280,11 +278,21 @@ function OfferView({ offer, addControls }: { offer: Offer; addControls: AddContr
             Add to itinerary
           </button>
         ))}
-      {outcome && (
-        <p role={outcome.failed ? 'alert' : 'status'} className={outcome.failed ? 'error' : ''}>
-          {outcome.message}
-        </p>
-      )}
+      {outcome &&
+        addControls &&
+        (outcome.error ? (
+          <SaveError
+            error={outcome.error}
+            lead="Not added"
+            currentVersion={addControls.version}
+            onReapply={
+              addControls.addedOfferIds.has(offer.id) ? undefined : () => addControls.add(offer)
+            }
+            busy={addControls.busy}
+          />
+        ) : (
+          <p role="status">{outcome.message}</p>
+        ))}
     </li>
   )
 }

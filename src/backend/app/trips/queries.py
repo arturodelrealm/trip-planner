@@ -3,13 +3,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.trips.constants import TripRole
-from app.trips.models import Trip, TripDestination, TripMember
+from app.trips.constants import TripEventKind, TripRole
+from app.trips.models import Trip, TripDestination, TripEvent, TripMember
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,53 @@ class MemberView:
 class TripMembersView:
     trip_version: int
     members: list[MemberView]
+
+
+@dataclass(frozen=True)
+class TripEventView:
+    id: int
+    trip_version: int
+    kind: TripEventKind
+    # Display name of the user who made the change; None for the worker.
+    actor: str | None
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class TripEventsSince:
+    events: list[TripEventView]
+    # True when older events were left out to keep the answer short.
+    truncated: bool
+
+
+async def events_since(
+    session: AsyncSession, trip_id: uuid.UUID, version: int, *, limit: int = 50
+) -> TripEventsSince:
+    """The trip's events after `version`, oldest first, keeping the `limit` most recent.
+    Callers authorize first."""
+    rows = (
+        await session.execute(
+            select(TripEvent, User.display_name)
+            .outerjoin(User, User.id == TripEvent.actor_id)
+            .where(TripEvent.trip_id == trip_id, TripEvent.trip_version > version)
+            .order_by(TripEvent.id.desc())
+            .limit(limit + 1)
+        )
+    ).all()
+    events = [
+        TripEventView(
+            id=event.id,
+            trip_version=event.trip_version,
+            kind=event.kind,
+            actor=actor,
+            payload=event.payload,
+            created_at=event.created_at,
+        )
+        for event, actor in rows[:limit]
+    ]
+    events.reverse()
+    return TripEventsSince(events=events, truncated=len(rows) > limit)
 
 
 async def list_members(session: AsyncSession, trip_id: uuid.UUID) -> TripMembersView:

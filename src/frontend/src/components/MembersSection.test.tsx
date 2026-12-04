@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { ErrorCode, TripRole } from '../constants'
+import { ErrorCode, TripEventKind, TripRole } from '../constants'
 import { Paths } from '../routes'
 import { itineraryFixture, membersFixture, tripFixture } from '../test/fixtures'
 import { mockApi, renderApp, signedIn } from '../test/render'
@@ -218,8 +218,21 @@ describe('MembersSection', () => {
           status: 409,
           body: {
             code: ErrorCode.VersionConflict,
-            message: 'The trip was changed by someone else. Reload it and try again.',
-            details: { current_version: 5 },
+            message: 'The trip was changed by someone else since you loaded it.',
+            details: {
+              current_version: 5,
+              events: [
+                {
+                  id: 9,
+                  trip_version: 5,
+                  kind: TripEventKind.MemberRoleChanged,
+                  actor: 'Olivia Organizer',
+                  payload: { username: 'viewer', role: 'editor', previous_role: 'viewer' },
+                  created_at: '2030-06-01T12:00:00Z',
+                },
+              ],
+              events_truncated: false,
+            },
           },
         },
       ],
@@ -228,9 +241,12 @@ describe('MembersSection', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove viewer' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The trip was changed by someone else. Reload it and try again. The member list has been reloaded.',
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Not saved: The trip was changed by someone else since you loaded it.',
     )
+    expect(alert).toHaveTextContent('v5: Olivia Organizer changed viewer from viewer to editor')
+    expect(screen.queryByText(/^Removed/)).not.toBeInTheDocument()
     await waitFor(() => expect(callsTo(fetchMock, 'GET', MEMBERS)).toHaveLength(2))
     expect(callsTo(fetchMock, 'GET', TRIP).length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('Vera Viewer (viewer)')).toBeInTheDocument()

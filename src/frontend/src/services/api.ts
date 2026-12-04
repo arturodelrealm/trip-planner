@@ -1,28 +1,66 @@
 // The only place that talks HTTP to the backend.
 
-import { ErrorCode } from '../constants'
+import { ErrorCode, type TripEventKind } from '../constants'
 
 const API_BASE = '/api'
+
+/** A saved change to the trip, from its event log. */
+export interface TripChange {
+  id: number
+  trip_version: number
+  kind: TripEventKind
+  /** Display name of the participant; null for changes the system made. */
+  actor: string | null
+  payload: Record<string, unknown>
+  created_at: string
+}
+
+/** Why a write was refused with VERSION_CONFLICT: what others saved since the client's version. */
+export interface VersionConflict {
+  current_version: number
+  events: TripChange[]
+  events_truncated: boolean
+}
 
 /** An error response from the backend, with field messages keyed by form field name. */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly fields: Record<string, string>
+  readonly conflict: VersionConflict | null
 
-  constructor(status: number, code: string, message: string, fields: Record<string, string>) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: Record<string, string>,
+    conflict: VersionConflict | null = null,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.fields = fields
+    this.conflict = conflict
   }
 }
 
 interface ErrorBody {
   code?: string
   message?: string
-  details?: { fields?: { field: string; message: string }[] }
+  details?: { fields?: { field: string; message: string }[] } & Partial<VersionConflict>
+}
+
+function toConflict(body: ErrorBody): VersionConflict | null {
+  const details = body.details
+  if (body.code !== ErrorCode.VersionConflict || details?.current_version === undefined) {
+    return null
+  }
+  return {
+    current_version: details.current_version,
+    events: details.events ?? [],
+    events_truncated: details.events_truncated ?? false,
+  }
 }
 
 let authToken: string | null = null
@@ -74,6 +112,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     body.code ?? ErrorCode.HttpError,
     body.message ?? `Request failed with status ${response.status}.`,
     toFields(body),
+    toConflict(body),
   )
   // A failed sign-in is also a 401, but there is no session to end.
   if (response.status === 401 && authToken) onUnauthorized()

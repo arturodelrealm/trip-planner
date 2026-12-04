@@ -27,6 +27,7 @@ from tests.conftest import (
     insert_booking,
     insert_document,
     insert_item,
+    trip_payload,
     trip_state,
 )
 from tests.fake_provider import FakeTravelProvider, make_offer
@@ -65,6 +66,13 @@ DOCUMENT_CONTENT = b"<html>trip</html>"
 
 TRIP_ROUTES = [
     TripRoute("GET", "/trips/{trip_id}", TripRole.VIEWER, 200, _no_request),
+    TripRoute(
+        "PUT",
+        "/trips/{trip_id}",
+        TripRole.ORGANIZER,
+        200,
+        lambda _: {"json": trip_payload(name="Renamed") | {"expected_version": 1}},
+    ),
     TripRoute("GET", "/trips/{trip_id}/members", TripRole.VIEWER, 200, _no_request),
     TripRoute(
         "POST",

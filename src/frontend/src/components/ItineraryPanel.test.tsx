@@ -1,8 +1,16 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { Currency, ErrorCode, IssueCode, PriceBasis, SearchCategory, TripRole } from '../constants'
+import {
+  Currency,
+  ErrorCode,
+  IssueCode,
+  PriceBasis,
+  SearchCategory,
+  TripEventKind,
+  TripRole,
+} from '../constants'
 import { Paths } from '../routes'
 import type { ItineraryItem } from '../services/itinerary'
 import type { Offer } from '../services/search'
@@ -231,10 +239,11 @@ describe('ItineraryPanel', () => {
     expect(String(call?.[0])).toBe(`${ITEMS}/item-a?expected_version=3`)
   })
 
-  it('says the change was not saved and reloads after VERSION_CONFLICT', async () => {
+  it('explains a VERSION_CONFLICT without claiming the removal was saved, then reapplies it', async () => {
     const fetchMock = renderTrip(TripRole.Editor, {
       [`GET ${ITEMS}`]: [
         { status: 200, body: saved },
+        { status: 200, body: itineraryFixture({ ...saved, trip_version: 4 }) },
         { status: 200, body: itineraryFixture({ ...saved, trip_version: 5 }) },
       ],
       [`DELETE ${ITEMS}/item-a`]: [
@@ -242,19 +251,47 @@ describe('ItineraryPanel', () => {
           status: 409,
           body: {
             code: ErrorCode.VersionConflict,
-            message: 'The trip was changed by someone else. Reload it and try again.',
+            message: 'The trip was changed by someone else since you loaded it.',
+            details: {
+              current_version: 4,
+              events: [
+                {
+                  id: 41,
+                  trip_version: 4,
+                  kind: TripEventKind.ItemAdded,
+                  actor: 'Ana Editor',
+                  payload: { title: 'Harbor walk' },
+                  created_at: '2030-06-01T12:05:00Z',
+                },
+              ],
+              events_truncated: false,
+            },
           },
         },
+        { status: 200, body: itineraryFixture({ ...saved, trip_version: 5 }) },
       ],
     })
 
     await userEvent.click((await itemList()).getByRole('button', { name: 'Remove “Option a”' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^Not saved: The trip was changed by someone else\..*has been reloaded/,
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Not saved: The trip was changed by someone else since you loaded it.',
     )
-    await expect
-      .poll(() => fetchMock.mock.calls.filter(([input]) => String(input) === ITEMS).length)
-      .toBeGreaterThanOrEqual(2)
+    expect(
+      within(alert).getByRole('list', { name: 'Changes since your version' }),
+    ).toHaveTextContent('v4: Ana Editor added “Harbor walk”')
+    expect(screen.queryByText(/^Removed/)).not.toBeInTheDocument()
+    const reapply = await within(alert).findByRole('button', { name: 'Reapply my change' })
+    await waitFor(() => expect(reapply).toBeEnabled())
+
+    await userEvent.click(reapply)
+
+    expect(await screen.findByText('Removed “Option a”.')).toHaveAttribute('role', 'status')
+    const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+    expect(deletes.map(([input]) => String(input))).toEqual([
+      `${ITEMS}/item-a?expected_version=3`,
+      `${ITEMS}/item-a?expected_version=4`,
+    ])
   })
 })

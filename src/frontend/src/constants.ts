@@ -36,6 +36,19 @@ export const TripRole = {
 } as const
 export type TripRole = (typeof TripRole)[keyof typeof TripRole]
 
+export const TripEventKind = {
+  TripCreated: 'trip_created',
+  TripUpdated: 'trip_updated',
+  MemberAdded: 'member_added',
+  MemberRoleChanged: 'member_role_changed',
+  MemberRemoved: 'member_removed',
+  ItemAdded: 'item_added',
+  ItemRemoved: 'item_removed',
+  BookingRequested: 'booking_requested',
+  BookingStatusChanged: 'booking_status_changed',
+} as const
+export type TripEventKind = (typeof TripEventKind)[keyof typeof TripEventKind]
+
 export const Currency = {
   Usd: 'USD',
 } as const

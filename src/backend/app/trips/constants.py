@@ -17,6 +17,7 @@ class TripRole(StrEnum):
 
 class TripEventKind(StrEnum):
     TRIP_CREATED = "trip_created"
+    TRIP_UPDATED = "trip_updated"
     MEMBER_ADDED = "member_added"
     MEMBER_ROLE_CHANGED = "member_role_changed"
     MEMBER_REMOVED = "member_removed"

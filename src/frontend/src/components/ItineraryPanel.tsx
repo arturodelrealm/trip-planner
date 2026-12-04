@@ -1,11 +1,12 @@
 import { useState } from 'react'
 
 import { ACTIVE_BOOKING_STATUSES, PriceBasis, TripRole } from '../constants'
-import { itineraryErrorMessage, useItinerary, useRemoveItem } from '../hooks/useItinerary'
+import { useItinerary, useRemoveItem } from '../hooks/useItinerary'
 import { formatInstant } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import type { Budget, ItineraryItem } from '../services/itinerary'
 import { BookingSection } from './BookingSection'
+import { SaveError } from './SaveError'
 
 const BASIS_LABELS: Record<PriceBasis, string> = {
   [PriceBasis.Estimate]: 'Estimate',
@@ -45,6 +46,11 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
 
   const { items, issues, trip_version: version } = itinerary.data
 
+  // Removing again only makes sense while the item is still there and removable.
+  const reapplyTarget = items.find(
+    (item) => item.id === removeItem.variables?.itemId && !hasActiveBooking(item),
+  )
+
   function remove(item: ItineraryItem) {
     setSaved(null)
     removeItem.mutate(
@@ -58,9 +64,12 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
       <h2 id="itinerary-heading">Itinerary</h2>
       {saved && <p role="status">{saved}</p>}
       {removeItem.error && (
-        <p role="alert" className="error">
-          Not saved: {itineraryErrorMessage(removeItem.error)}
-        </p>
+        <SaveError
+          error={removeItem.error}
+          currentVersion={version}
+          onReapply={reapplyTarget ? () => remove(reapplyTarget) : undefined}
+          busy={removeItem.isPending}
+        />
       )}
       {items.length === 0 ? (
         <p>No options selected yet. Add options from the search results below.</p>

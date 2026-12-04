@@ -22,6 +22,12 @@ class TripCreate(BaseModel):
     budget_amount: Annotated[MoneyAmount, Field(ge=0)]
 
 
+class TripUpdate(TripCreate):
+    """Replaces every editable trip detail at once."""
+
+    expected_version: int = Field(ge=1)
+
+
 # Organizer is not grantable: each trip keeps exactly its creator as organizer.
 GrantableRole = Literal[TripRole.VIEWER, TripRole.EDITOR]
 
