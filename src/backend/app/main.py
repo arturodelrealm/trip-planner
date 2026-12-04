@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.auth.router import router as auth_router
 from app.bookings.router import router as bookings_router
+from app.core.clock import SystemClock
 from app.core.config import Settings
 from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import register_exception_handlers
@@ -12,6 +13,7 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.request_context import request_context_middleware
 from app.itinerary.router import router as itinerary_router
+from app.mcp.server import build_mcp_app
 from app.provider.factory import build_travel_provider
 from app.search.cache import SearchCache
 from app.search.router import router as search_router
@@ -26,7 +28,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
+        async with mcp_session_manager.run():
+            yield
         await close_travel_provider()
         await engine.dispose()
 
@@ -37,6 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.travel_provider = travel_provider
     app.state.close_travel_provider = close_travel_provider
     app.state.search_cache = SearchCache(settings.search_cache_ttl_seconds)
+    app.state.clock = SystemClock()
+    mcp_session_manager, mcp_app = build_mcp_app(app.state)
 
     app.middleware("http")(request_context_middleware)
     register_exception_handlers(app)
@@ -46,4 +51,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search_router)
     app.include_router(itinerary_router)
     app.include_router(bookings_router)
+    app.mount("/mcp", mcp_app)
     return app

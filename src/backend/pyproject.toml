@@ -9,6 +9,7 @@ dependencies = [
     "cachetools>=6.2.0",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
+    "mcp>=2.3.0",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.3",
     "sqlalchemy[asyncio]>=2.1.9",
@@ -19,6 +20,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "datamodel-code-generator>=0.107.0",
+    "httpx2>=2.17.1",
     "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
@@ -81,6 +83,7 @@ forbidden_modules = [
     "app.bookings",
     "app.itinerary",
     "app.jobs",
+    "app.mcp",
     "app.planning",
     "app.provider",
     "app.search",
@@ -97,6 +100,7 @@ source_modules = [
     "app.bookings",
     "app.itinerary",
     "app.main",
+    "app.mcp",
     "app.planning",
     "app.provider",
     "app.search",
@@ -104,6 +108,14 @@ source_modules = [
     "app.trips",
 ]
 forbidden_modules = ["app.jobs.worker", "app.jobs.registry"]
+
+# MCP tools are read-only: they reach data through queries, never a write use case, and
+# never build their own provider client.
+[[tool.importlinter.contracts]]
+name = "app.mcp does not import services"
+type = "forbidden"
+source_modules = ["app.mcp"]
+forbidden_modules = ["app.**.service", "app.provider.factory"]
 
 # Queries stay read-only so MCP tools can reuse them safely.
 [[tool.importlinter.contracts]]

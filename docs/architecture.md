@@ -118,9 +118,9 @@ Enforced with `import-linter` in `make check`:
 - Nothing under `app/` imports `provider_mock`.
 - Only `app.provider` performs HTTP calls to the provider: no other module imports `httpx`, `app.provider.contract`, or `app.provider.http` directly (callers reach the implementation only through the factory).
 - `app.core` imports no feature module, `app.provider` and `app.search` included.
-- `app.mcp` may import `*.queries`, never `*.service`.
+- `app.mcp` may import `*.queries`, never `*.service` (wildcard `app.**.service`) or `app.provider.factory`.
 - `app.core` imports no feature module (including `app.jobs`).
-- Feature modules do not import `app.jobs.worker` or `app.jobs.registry`. The contract names its source packages, so a new feature package must be added to it.
+- Feature modules (`app.mcp` included) do not import `app.jobs.worker` or `app.jobs.registry`. The contract names its source packages, so a new feature package must be added to it.
 
 ## 5. Identity and authorization
 
@@ -161,6 +161,8 @@ Built routes, as covered route by route in `tests/test_trip_permissions.py`. Tha
 | `GET /trips/{id}/bookings/{booking_id}` | 200 | 200 | 200 | 404 |
 | `POST /trips/{id}/bookings/{booking_id}/check` | 403 | 202 | 202 | 404 |
 
+MCP tools are covered per role in `tests/test_mcp_tools.py`: every trip-scoped tool succeeds for viewer, editor and organizer; a nonparticipant gets the same "Trip not found." tool error as an unknown trip id; without a valid session `/mcp/` answers 401 `NOT_AUTHENTICATED` before any MCP message is handled, `tools/list` included.
+
 Planned entry points, not built yet. Each must authorize through `require_trip_role` with the role shown, and its own story adds a row to the matrix test (or, for MCP tools, an equivalent per-role test):
 
 | Entry point | Minimum role | Story |
@@ -169,7 +171,6 @@ Planned entry points, not built yet. Each must authorize through `require_trip_r
 | Start document generation | editor | US-09 |
 | Document downloads | viewer | US-10 |
 | SSE `GET /trips/{id}/events` | viewer, re-checked while the stream is open (§13) | the SSE story |
-| MCP tools | viewer, via `get_member_role` for the acting user | US-11, US-12 |
 
 ## 6. Data model
 
@@ -389,18 +390,24 @@ Concurrent workers skip each other's rows instead of waiting, and no lock is hel
 
 ### MCP server
 
-Official Python MCP SDK, streamable HTTP, at `/mcp` (internal), bearer-authenticated as the acting user.
+Official Python MCP SDK (`mcp` 2.x, `MCPServer`), streamable HTTP, mounted in the API at `/mcp/` (internal; note the trailing slash, a POST to `/mcp` is redirected).
 
-| Tool | Returns |
-|---|---|
-| `list_trips` | Trips the user belongs to, with roles |
-| `get_trip` | Trip, itinerary, booking statuses, version |
-| `get_budget` | Pricing lines and totals (estimate vs confirmed) |
-| `get_itinerary_issues` | Conflicts, gaps, expired quotes |
-| `search_offers` | Same search service as the UI, including partial/failed state and freshness; destination, dates, and travelers come from the trip unless overridden |
-| `get_offer` | Current terms for one offer |
+- **Transport:** stateless with JSON responses. No MCP session is kept in memory, so any API replica can answer, and no tool needs server-to-client streaming. The session manager is started in the API lifespan, because a mounted app's own lifespan never runs. DNS-rebinding protection is off: the endpoint is internal and bearer-authenticated, and the SDK's host check would reject the compose service name.
+- **Authentication:** a small ASGI guard in front of the MCP app resolves `Authorization: Bearer` with `auth.queries.get_user_by_session_token` and raises the same `not_authenticated()` 401 as REST. The SDK's own auth expects an OAuth server, which this application does not have. The guard stores the `CurrentUser` on the request scope; tools read it from `ctx.request_context.request.state`.
+- **Authorization:** each trip-scoped tool checks membership through a member-filtered query (`trips.queries.get_trip`, `get_member_role`, or `search.queries.search_trip`) on every call, never cached. A nonparticipant gets `trip_not_found()`'s message as a tool error, identical to an unknown trip.
+- **Adding tools:** each feature has `app/mcp/tools/<feature>.py` with `register(mcp, state)`, listed once in `TOOL_MODULES` in `app/mcp/server.py`. Tools read the sessionmaker, provider, search cache and clock from `app.state` at call time (the clock lives there so REST and MCP share it, and tests replace it). They return the REST Pydantic schemas as structured output and are annotated `readOnlyHint`.
+- **Errors:** domain errors become tool errors with the REST wording (field messages for validation); an unexpected exception becomes a generic tool error whose details stay in the server log. A provider failure during search is data (a `failed` or `partial` group), as in the UI.
 
-No tool writes. A test asserts the exact tool list; import-linter blocks `*.service` imports from `app.mcp`. Tool results are compact and self-describing for a model (for example "estimated price, valid until …", "partial: supplier-b did not respond"). Tool failures return MCP errors with a readable message, never an empty success.
+| Tool | Returns | Status |
+|---|---|---|
+| `list_trips` | Trips the user belongs to, with roles | built |
+| `get_trip` | Trip, itinerary items with price basis, issues, estimated total, version | built; booking statuses join with US-07/08 |
+| `get_itinerary_issues` | Expired quotes, unavailable offers, schedule overlaps | built; budget gaps join with US-05 |
+| `search_offers` | Same search query as the UI, including partial/failed state and freshness; destination, dates, and travelers come from the trip unless overridden | built |
+| `get_budget` | Pricing lines and totals (estimate vs confirmed) | US-05 |
+| `get_offer` | Current terms for one offer | deferred: offers are not trip-scoped, and each fetch would consume the mock's price-change and sell-out scenarios before the user adds the offer |
+
+No tool writes. `tests/test_mcp_tools.py` asserts the exact tool list; import-linter blocks `*.service` imports from `app.mcp`. Changing the tool list means updating that test and the evaluations.
 
 ### Assistant
 
@@ -519,6 +526,8 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
 - `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
 - The worker installs its signal handlers through the Unix event loop, so it runs in the Linux container, not directly on Windows.
+- MCP covers trips, itinerary issues, and search for now; budget totals (US-05), booking statuses (US-07/08), and documents arrive as those features do. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
+- The MCP endpoint is `/mcp/` with a trailing slash, because the SDK app is mounted; `/mcp` redirects.
 
 ## 20. Decisions
 

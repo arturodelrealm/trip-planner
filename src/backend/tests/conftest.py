@@ -23,7 +23,6 @@ from app.all_models import Base
 from app.auth.models import User
 from app.bookings.constants import BookingStatus
 from app.bookings.models import Booking
-from app.core.clock import get_clock
 from app.core.config import Settings
 from app.itinerary.models import ItineraryItem
 from app.jobs.models import Job
@@ -128,7 +127,7 @@ def clock() -> FrozenClock:
 @pytest.fixture
 async def app(migrated_database_url: str, clock: FrozenClock) -> AsyncIterator[FastAPI]:
     application = create_app(make_settings(migrated_database_url))
-    application.dependency_overrides[get_clock] = lambda: clock
+    application.state.clock = clock
     tables = ", ".join(table.name for table in reversed(Base.metadata.sorted_tables))
     async with application.state.engine.begin() as connection:
         await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))

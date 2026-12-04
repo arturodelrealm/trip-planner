@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.auth.queries import CurrentUser
-from app.core.clock import get_clock
 from app.core.errors import AppError, ErrorCode
 from app.main import create_app
 from app.trips.constants import TripRole
@@ -67,7 +66,7 @@ async def test_a_saved_trip_is_read_back_by_a_new_app_instance(
 
     # A separate application with its own engine and connection pool, as after a restart.
     restarted = create_app(app.state.settings)
-    restarted.dependency_overrides[get_clock] = lambda: clock
+    restarted.state.clock = clock
     try:
         transport = httpx.ASGITransport(app=restarted)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as fresh:
