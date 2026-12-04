@@ -38,7 +38,7 @@ flowchart LR
 |---|---|
 | `api` | REST API and the MCP server at `/mcp`. Stateless; can run multiple replicas. |
 | `assistant` | Separate service (`src/assistant`): the LLM tool loop, streamed to the UI over SSE. No database and no import of `app`: it reaches trip data only through `/mcp` with the signed-in user's token. Stateless. |
-| `worker` | Same image, different entrypoint. Runs persisted jobs: booking submission, reconciliation, pending-booking polling, document generation, storage sweep. |
+| `worker` | Same image, different entrypoint. Runs persisted jobs: booking submission, reconciliation, pending-booking polling, document generation. |
 | `postgres` | All application state, including the job queue and the event log. |
 | `provider-mock` | Independent service implementing `openAPI.json`. Own datastore. The application never imports its code or reads its data. |
 | `frontend` | SPA served as static files (dev server locally). |
@@ -542,6 +542,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - The compose `frontend` service is a dev server, not a static build, and shares its `node_modules` volume with the `node-tools` check container; starting checks while the dev server is still installing can collide.
 - The search cache lives in each API process: replicas do not share it, and a restart empties it.
 - The transport origin is typed per search; trips do not store one.
+- A return leg cannot be searched from the UI: the destination picker offers only the trip's destinations, so a search from the last city visited back to the travelers' home city is not possible there. The API accepts any `destination`, so the gap is in the UI and in the trip model, which has no home city. The mock catalog also has no return routes: every transport route starts in Santiago. Fixing it means storing a home city on the trip (or allowing a free-text destination for transport) and adding reverse routes to the fixtures.
 - Adding an option calls the provider once (`GET /offers/{id}`), so it fails while the provider is down. Each call also counts toward the mock's quote scenarios: the flaky-price hotel changes price and the sells-out trek becomes unavailable on their second retrieval, which with an add-time fetch is the booking review.
 - Itinerary scheduling rules are simplified (see §9): no travel times, transfers, opening hours, or time-zone-aware "same day" rules beyond each item's own offset. A quote is not refreshed in place; an expired estimate stays flagged until booking review fetches current terms, and it keeps counting at its last quote in the totals.
 - Totals or a budget remainder beyond ±9,999,999,999.99 exceed `MoneyAmount` (12 digits) and fail response validation. Each stored price fits `NUMERIC(12,2)`, but their sum is not capped; this is not handled.

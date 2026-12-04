@@ -38,6 +38,7 @@ Tests:      test, test-mock, contract-test
 Mock:       mock-state, mock-clock MSG=<minutes>, mock-clock-reset, mock-reset
 Frontend:   lint-frontend, format-frontend, format-check-frontend,
             build-frontend, test-frontend
+Demo:       demo-concurrency (simultaneous requests against the running stack)
 Evals:      eval (deterministic, free), eval-llm (needs LLM_API_KEY, costs money)
 Git hooks:  pre-commit-install, pre-commit-run
 EOF
@@ -63,6 +64,7 @@ case "$task" in
   mock-clock) mock_control POST clock "$(minutes "$msg")" ;;
   mock-clock-reset) mock_control DELETE clock ;;
   mock-reset) mock_control POST reset ;;
+  demo-concurrency) compose exec -T api python - < scripts/demo_concurrency.py ;;
   pre-commit-install) pre-commit install ;;
   pre-commit-run) pre-commit run --all-files ;;
   *) py "$task" "$msg" ;;

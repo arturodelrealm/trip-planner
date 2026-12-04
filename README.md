@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes), and US-09/US-10 (trip documents) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The read-only assistant (US-11/US-12) runs as its own service over the MCP tools, with deterministic and model-backed evaluations.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes), US-06 (editing without losing changes), and US-09/US-10 (trip documents) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The read-only assistant (US-11/US-12) runs as its own service over the MCP tools, with deterministic and model-backed evaluations.
 
 ## Documents
 
@@ -12,6 +12,7 @@ A shared trip planner with provider search, itinerary editing, costs, simulated 
 | [docs/provider-contract.md](docs/provider-contract.md) | Readable summary of `openAPI.json` and interpretations of its ambiguities |
 | [docs/development-workflow.md](docs/development-workflow.md) | Workflow, APGE loop, quality checks |
 | [docs/ai-usage.md](docs/ai-usage.md) | How AI was used and verified |
+| [docs/demo.md](docs/demo.md) | Demo walkthrough: main workflow, failure and concurrency scenarios |
 | [openAPI.json](openAPI.json) | Supplied provider contract (unchanged; checked by `make contract-unchanged`) |
 
 ## Requirements
@@ -237,6 +238,7 @@ Questions to try on the demo trip: "A place to stay in Valparaíso under 600 USD
 | `make contract-test` | Mock responses conform to `openAPI.json` (Schemathesis) |
 | `make eval` | Deterministic search and assistant evaluations (no model, free) |
 | `make eval-llm` | Model-backed assistant evaluations (requires `LLM_API_KEY`; setup, results and cost in [evals/README.md](evals/README.md)) |
+| `make demo-concurrency` | Live check against the running stack: simultaneous edits, a repeated booking intent, competing bookings and repeated document requests each produce exactly one result ([docs/demo.md](docs/demo.md#part-3-concurrency-scenarios)) |
 
 CI ([`.github/workflows/checks.yml`](.github/workflows/checks.yml)) runs everything `make check` runs (including `check-migrations` and `eval`) on every pull request and every push to `main`, through the same `./task.sh` runner. `make eval-llm` never runs in CI.
 
@@ -253,6 +255,20 @@ $env:PYTEST_ARGS = 'tests/test_auth.py'; .\tasks.ps1 test; Remove-Item Env:PYTES
 
 Python tasks run in `travel-python-tools:local`, a small image with uv preinstalled that is built from [scripts/python-tools.Dockerfile](scripts/python-tools.Dockerfile) on first use (rebuild it with `docker compose build python-tools` after changing that file). Project environments and their bytecode cache live in Docker volumes, so repeated tasks neither reinstall packages nor recompile them. The backend tests run serially: they share one test mock whose `/_control` state is global, so parallel pytest workers would each need their own mock process and databases.
 
+### Evaluations
+
+The assistant's evaluations live in [evals/](evals/README.md) and run against recorded application data served through the official MCP client, not against a live stack.
+
+| | Deterministic (`make eval`) | Model-backed (`make eval-llm`) |
+|---|---|---|
+| Model | Scripted | The one configured in `.env` (`LLM_*`) |
+| Needs | Docker only | `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` |
+| Runs in CI | Yes | No |
+| Checks | Citations come from the turn's own tool results; invented prices or offer ids are caught; failed searches and tool errors reach the user; write tools are never offered or called; the tool call limit holds | Eight scenarios (budget limit, no match, supplier failure, remaining budget, booking request, off-topic, prompt injection, dates outside the trip), graded deterministically: grounding check plus regular expressions, no model as judge |
+| Cost per run | Free | About 70,000 to 90,000 tokens; free on the Groq free tier (about two runs a day) |
+
+Last model-backed run: 8 of 8 passed. Scenarios, results, what the first failures changed, and cost: [evals/README.md](evals/README.md). Permissions of the MCP tools per role are tested where they are enforced, in `src/backend/tests/test_mcp_tools.py`.
+
 ## Development harness
 
 AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.md](CLAUDE.md)) and the path-scoped rules in [`.claude/rules/`](.claude/rules/). Work is researched and planned with the APGE researcher and planner, implemented directly, and verified by an independent evaluator (per story, and per task where the risk is high), using [`.claude/skills/`](.claude/skills/) and [`.claude/agents/`](.claude/agents/); plans and evaluator reports stay local under `.apge/` (gitignored) and are summarized in each PR. Details: [docs/development-workflow.md](docs/development-workflow.md).
@@ -260,6 +276,21 @@ AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.m
 ## Deployment
 
 Proposed approach: the same container images on a container platform, managed PostgreSQL, and object storage for documents. See [architecture §17](docs/architecture.md#17-operations).
+
+| Component | Local (compose) | Proposed production |
+|---|---|---|
+| API | `api` container | Same image, 2+ replicas behind a load balancer; stateless (sessions and MCP are in the database or per request), probes on `/healthz` and `/readyz` |
+| Worker | `worker` container | Same image, `python -m app.jobs.worker`, scaled horizontally: jobs are claimed with `FOR UPDATE SKIP LOCKED` and a lease, so replicas never share a job |
+| Migrations | one-shot `migrate` service | One-shot release job before the new version rolls out; `/readyz` fails until migrations are at head |
+| Database | `db` container, volume | Managed PostgreSQL with backups and point-in-time recovery |
+| Documents | `documents` volume shared by API and worker | Object storage behind `DocumentStorage` (a new implementation; only the local one exists today) |
+| Provider | `provider-mock` | The real provider's URL and credentials in `PROVIDER_BASE_URL` / `PROVIDER_TOKEN`; the mock is not deployed |
+| Frontend | Vite dev server | Static build (`npm run build`) served by a CDN or the load balancer, `/api` routed to the API |
+| Assistant | `assistant` container | Its own image, 1+ replicas; stateless and without a database. Reaches the API only through the internal `/mcp/` endpoint (not exposed publicly) with the user's token; `/assistant` routed to it. LLM credentials from the secret store |
+| Configuration and secrets | `.env` | Environment variables from the platform's secret store; nothing in the images |
+| Logs | `docker compose logs` | JSON logs shipped to the platform's log service; search by `request_id` / `correlation_id` |
+
+Rollout: run the migration job first, then roll the API, worker and assistant. Migrations are written to be backward compatible with the previous release (add, backfill, then remove in a later release), so old and new replicas can run side by side during the rollout. Stopping a worker lets its current job finish; a job cut off by a hard kill is rerun after its lease. Bookings in flight continue from their persisted state.
 
 ## Assumptions and limitations
 

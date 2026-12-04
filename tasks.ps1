@@ -55,6 +55,7 @@ switch ($Task) {
         Write-Host "Mock:       mock-state, mock-clock -Msg <minutes>, mock-clock-reset, mock-reset"
         Write-Host "Frontend:   lint-frontend, format-frontend, format-check-frontend,"
         Write-Host "            build-frontend, test-frontend"
+        Write-Host "Demo:       demo-concurrency (simultaneous requests against the running stack)"
         Write-Host "Evals:      eval (deterministic, free), eval-llm (needs LLM_API_KEY, costs money)"
         Write-Host "Git hooks:  pre-commit-install, pre-commit-run"
     }
@@ -76,6 +77,10 @@ switch ($Task) {
     "mock-clock" { Invoke-MockControl @("POST", "clock", (Get-Minutes $Msg)) }
     "mock-clock-reset" { Invoke-MockControl @("DELETE", "clock") }
     "mock-reset" { Invoke-MockControl @("POST", "reset") }
+    "demo-concurrency" {
+        Get-Content scripts/demo_concurrency.py -Raw | docker compose exec -T api python -
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
     "pre-commit-install" {
         & pre-commit install
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
