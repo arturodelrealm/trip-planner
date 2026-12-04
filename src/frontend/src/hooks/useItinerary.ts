@@ -62,11 +62,3 @@ export function useAddItem(tripId: string) {
 export function useRemoveItem(tripId: string) {
   return useItineraryMutation<ItemRemoval>(tripId, removeItem)
 }
-
-/** A write error as the user should read it. */
-export function itineraryErrorMessage(error: Error): string {
-  if (error instanceof ApiError && error.code === ErrorCode.VersionConflict) {
-    return `${error.message} The itinerary has been reloaded; review it and reapply your change.`
-  }
-  return error.message
-}

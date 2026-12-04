@@ -280,7 +280,7 @@ async def test_stale_version_on_patch_and_delete_is_conflict(
     for response in (patched, deleted):
         assert response.status_code == 409
         assert response.json()["code"] == ErrorCode.VERSION_CONFLICT
-        assert response.json()["details"] == {"current_version": 4}
+        assert response.json()["details"]["current_version"] == 4
     assert missing.status_code == 422
     assert await trip_state(db_session, shared_trip.id) == before
 

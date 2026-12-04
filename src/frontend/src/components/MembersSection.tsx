@@ -1,20 +1,14 @@
 import { useState, type FormEvent } from 'react'
 
-import { ErrorCode, TripRole } from '../constants'
+import { TripRole } from '../constants'
 import { useAddMember, useChangeMemberRole, useMembers, useRemoveMember } from '../hooks/useMembers'
 import { formErrors } from '../lib/formErrors'
 import { ApiError } from '../services/api'
 import type { GrantableRole, Member } from '../services/members'
 import { Field } from './Field'
+import { SaveError } from './SaveError'
 
 const GRANTABLE_ROLES: GrantableRole[] = [TripRole.Viewer, TripRole.Editor]
-
-function errorMessage(error: Error): string {
-  if (error instanceof ApiError && error.code === ErrorCode.VersionConflict) {
-    return `${error.message} The member list has been reloaded.`
-  }
-  return error.message
-}
 
 /** Members of a trip. Management controls are shown to the organizer only; the server
  * enforces the same rule on every request. */
@@ -40,16 +34,15 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
   const version = members.data.trip_version
   const current = members.data.members
   const busy = addMember.isPending || changeRole.isPending || removeMember.isPending
-  const rowError = changeRole.error ?? removeMember.error
-  const { fields, formMessages } = formErrors(addMember.error, ['username'])
-  const addMessages = formMessages.map((message) =>
-    addMember.error && message === addMember.error.message
-      ? errorMessage(addMember.error)
-      : message,
-  )
+  const addConflict = addMember.error instanceof ApiError && addMember.error.conflict !== null
+  const { fields, formMessages } = formErrors(addConflict ? null : addMember.error, ['username'])
 
   function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    add()
+  }
+
+  function add() {
     setSaved(null)
     addMember.mutate(
       { username, role: newRole, expected_version: version },
@@ -83,14 +76,28 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
     )
   }
 
+  // A refused role change or removal, and how to send it again if the member is still there.
+  let rowError: Error | null = null
+  let reapplyRow: (() => void) | undefined
+  if (changeRole.error) {
+    rowError = changeRole.error
+    const { userId, role: nextRole } = changeRole.variables ?? {}
+    const member = current.find((candidate) => candidate.user_id === userId)
+    if (member && nextRole && member.role !== TripRole.Organizer) {
+      reapplyRow = () => handleRoleChange(member, nextRole)
+    }
+  } else if (removeMember.error) {
+    rowError = removeMember.error
+    const member = current.find((candidate) => candidate.user_id === removeMember.variables?.userId)
+    if (member && member.role !== TripRole.Organizer) reapplyRow = () => handleRemove(member)
+  }
+
   return (
     <section aria-labelledby="members-heading">
       <h2 id="members-heading">Members</h2>
       {saved && <p role="status">{saved}</p>}
       {rowError && (
-        <p role="alert" className="error">
-          {errorMessage(rowError)}
-        </p>
+        <SaveError error={rowError} currentVersion={version} onReapply={reapplyRow} busy={busy} />
       )}
       <ul aria-label="Trip members">
         {members.data.members.map((member) => (
@@ -151,15 +158,25 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
               ))}
             </select>
           </label>
-          {addMessages.length > 0 && (
-            <div role="alert" className="error">
-              <p>The member was not added.</p>
-              <ul>
-                {addMessages.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-            </div>
+          {addConflict && addMember.error ? (
+            <SaveError
+              error={addMember.error}
+              lead="The member was not added"
+              currentVersion={version}
+              onReapply={add}
+              busy={busy}
+            />
+          ) : (
+            formMessages.length > 0 && (
+              <div role="alert" className="error">
+                <p>The member was not added.</p>
+                <ul>
+                  {formMessages.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            )
           )}
           <button type="submit" disabled={busy}>
             {addMember.isPending ? 'Adding…' : 'Add member'}

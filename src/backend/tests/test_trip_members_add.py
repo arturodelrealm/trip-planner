@@ -235,7 +235,7 @@ async def test_stale_version_is_rejected_without_writes(
 
     assert response.status_code == 409
     assert response.json()["code"] == ErrorCode.VERSION_CONFLICT
-    assert response.json()["details"] == {"current_version": before.version}
+    assert response.json()["details"]["current_version"] == before.version
     assert await trip_state(db_session, shared_trip.id) == before
 
 

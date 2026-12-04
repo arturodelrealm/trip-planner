@@ -10,7 +10,14 @@ from app.core.errors import ErrorResponse
 from app.trips import queries, service
 from app.trips.constants import TripRole
 from app.trips.dependencies import TripAccess, require_trip_role, trip_not_found
-from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate, TripMembersOut, TripOut
+from app.trips.schemas import (
+    MemberCreate,
+    MemberUpdate,
+    TripCreate,
+    TripMembersOut,
+    TripOut,
+    TripUpdate,
+)
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -45,6 +52,24 @@ async def get_trip(
     view = await queries.get_trip(session, access.trip_id, access.user.id)
     if view is None:
         raise trip_not_found()
+    return TripOut.model_validate(view)
+
+
+@router.put(
+    "/{trip_id}",
+    responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422)},
+)
+async def update_trip(
+    body: TripUpdate,
+    access: Annotated[TripAccess, Depends(require_trip_role(TripRole.ORGANIZER))],
+    session: SessionDep,
+    clock: ClockDep,
+) -> TripOut:
+    await service.update_trip(
+        session, trip_id=access.trip_id, actor_id=access.user.id, data=body, clock=clock
+    )
+    view = await queries.get_trip(session, access.trip_id, access.user.id)
+    assert view is not None
     return TripOut.model_validate(view)
 
 

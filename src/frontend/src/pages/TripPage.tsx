@@ -4,6 +4,8 @@ import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ItineraryPanel } from '../components/ItineraryPanel'
 import { MembersSection } from '../components/MembersSection'
 import { SearchPanel } from '../components/SearchPanel'
+import { TripDetailsEditor } from '../components/TripDetailsEditor'
+import { TripRole } from '../constants'
 import { useTrip } from '../hooks/useTrips'
 import { formatMoney } from '../lib/money'
 import { Paths } from '../routes'
@@ -52,6 +54,7 @@ export function TripPage() {
         <dt>Saved version</dt>
         <dd>{data.version}</dd>
       </dl>
+      {data.role === TripRole.Organizer && <TripDetailsEditor trip={data} />}
       <MembersSection tripId={data.id} role={data.role} />
       <ItineraryPanel tripId={data.id} role={data.role} />
       <SearchPanel trip={data} />

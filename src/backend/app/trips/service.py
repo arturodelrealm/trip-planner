@@ -1,8 +1,9 @@
+import dataclasses
 import uuid
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,9 +12,10 @@ from app.auth.security import normalize_username
 from app.core.clock import Clock
 from app.core.db import constraint_name
 from app.core.errors import AppError, ErrorCode, check_date_range, field_error
+from app.trips import queries
 from app.trips.constants import TripEventKind, TripRole
 from app.trips.models import Trip, TripDestination, TripEvent, TripMember
-from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate
+from app.trips.schemas import MemberCreate, MemberUpdate, TripCreate, TripUpdate
 
 _UNIQUE_MEMBERSHIP = "uq_trip_members_trip_id_user_id"
 
@@ -43,12 +45,18 @@ async def record_trip_change(
         .execution_options(synchronize_session=False)
     )
     if new_version is None:
+        # The update waited for any concurrent writer to commit, so these reads see its change.
         current = await session.scalar(select(Trip.version).where(Trip.id == trip_id))
+        since = await queries.events_since(session, trip_id, expected_version)
         raise AppError(
             ErrorCode.VERSION_CONFLICT,
-            "The trip was changed by someone else. Reload it and try again.",
+            "The trip was changed by someone else since you loaded it.",
             status.HTTP_409_CONFLICT,
-            details={"current_version": current},
+            details={
+                "current_version": current,
+                "events": [dataclasses.asdict(event) for event in since.events],
+                "events_truncated": since.truncated,
+            },
         )
     _add_event(session, trip_id, new_version, kind, actor_id, payload, clock)
     return new_version
@@ -246,3 +254,76 @@ async def create_trip(
     )
     await session.commit()
     return trip.id
+
+
+async def update_trip(
+    session: AsyncSession,
+    *,
+    trip_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    data: TripUpdate,
+    clock: Clock,
+) -> None:
+    """Replaces the trip's details. The event records each changed field's old and new
+    value, so a participant whose edit conflicts can see what someone else changed."""
+    check_date_range(data.starts_on, data.ends_on)
+    # Lock first so the values compared below are the ones this change replaces.
+    trip = (
+        await session.execute(
+            select(Trip)
+            .where(Trip.id == trip_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    destinations = list(
+        (
+            await session.scalars(
+                select(TripDestination.name)
+                .where(TripDestination.trip_id == trip_id)
+                .order_by(TripDestination.position)
+            )
+        ).all()
+    )
+    before = {
+        "name": trip.name,
+        "destinations": destinations,
+        "starts_on": trip.starts_on.isoformat(),
+        "ends_on": trip.ends_on.isoformat(),
+        "travelers": trip.travelers,
+        "budget_amount": str(trip.budget_amount),
+    }
+    after = {
+        "name": data.name,
+        "destinations": data.destinations,
+        "starts_on": data.starts_on.isoformat(),
+        "ends_on": data.ends_on.isoformat(),
+        "travelers": data.travelers,
+        "budget_amount": str(data.budget_amount),
+    }
+    changes = {
+        field: {"from": before[field], "to": after[field]}
+        for field in before
+        if before[field] != after[field]
+    }
+    await record_trip_change(
+        session,
+        trip_id=trip_id,
+        expected_version=data.expected_version,
+        kind=TripEventKind.TRIP_UPDATED,
+        actor_id=actor_id,
+        payload={"changes": changes},
+        clock=clock,
+    )
+    trip.name = data.name
+    trip.starts_on = data.starts_on
+    trip.ends_on = data.ends_on
+    trip.travelers = data.travelers
+    trip.budget_amount = data.budget_amount
+    if "destinations" in changes:
+        await session.execute(delete(TripDestination).where(TripDestination.trip_id == trip_id))
+        session.add_all(
+            TripDestination(trip_id=trip_id, position=position, name=name)
+            for position, name in enumerate(data.destinations)
+        )
+    await session.commit()

@@ -26,6 +26,10 @@ export interface TripCreate {
   budget_amount: string
 }
 
+export interface TripUpdate extends TripCreate {
+  expected_version: number
+}
+
 export function listTrips(): Promise<Trip[]> {
   return apiFetch<Trip[]>('/trips')
 }
@@ -36,4 +40,11 @@ export function getTrip(tripId: string): Promise<Trip> {
 
 export function createTrip(trip: TripCreate): Promise<Trip> {
   return apiFetch<Trip>('/trips', { method: 'POST', body: JSON.stringify(trip) })
+}
+
+export function updateTrip(tripId: string, trip: TripUpdate): Promise<Trip> {
+  return apiFetch<Trip>(`/trips/${encodeURIComponent(tripId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(trip),
+  })
 }
