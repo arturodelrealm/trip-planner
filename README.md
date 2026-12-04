@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), and US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Conflict explanations, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes), and US-09/US-10 (trip documents) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Conflict explanations and the assistant are not built yet.
 
 ## Documents
 
@@ -194,6 +194,18 @@ Try each scenario on the demo trip (San Pedro de Atacama and Valparaíso) with t
 | Partial outcomes | Book two items; arm `{"outcome": "failed"}` before the second | One `Booked`, one `Booking failed` with "Review & book" again |
 
 Booking timing is configurable: `BOOKING_MAX_CHECKS` (8 steps per chain), `BOOKING_POLL_BASE_SECONDS` (5) and `BOOKING_POLL_MAX_SECONDS` (300) set the backoff between automatic steps. The states, the reconciliation flow and their guarantees are in [architecture §10](docs/architecture.md#10-bookings-us-07-us-08).
+
+### Trip documents
+
+Under "Trip documents" an editor or organizer clicks **Generate document**. The worker renders a self-contained HTML summary in the background: the trip, every itinerary item with its schedule, booking status and price basis, the cost subtotals against the budget, and the open issues. The list shows "Waiting to be generated", "Generating…", "Ready" or "Failed" and refreshes on its own while one is in progress; a reload shows the same state. Every participant can download a ready document. Each one names the trip version and the moment it represents, and never changes afterwards: once the trip changes, older documents are marked "the trip has changed since" and a new one can be generated. Clicking Generate again before anything changed returns the same document.
+
+| Scenario | How | Expected |
+|---|---|---|
+| Generation survives a worker restart | `docker compose stop worker`, click Generate, then `docker compose start worker` | "Waiting to be generated" while stopped, then "Ready" |
+| Missing file | Delete the file: `docker compose exec api sh -c 'rm /data/documents/*.html'`, then Download | "The stored file is missing or does not match its record…" and the document shows "Failed" with "Retry"; Retry regenerates the same content |
+| Altered file | `docker compose exec api sh -c 'echo x >> /data/documents/<id>.html'`, then Download | As above (hash mismatch) |
+
+Files live in the `documents` volume shared by the API and the worker. `DOCUMENT_FORMAT` (only `html` today) selects the renderer and `DOCUMENT_STORAGE_DIR` the directory. Guarantees and limits are in [architecture §11](docs/architecture.md#11-documents-us-09-us-10).
 
 ## Tests and evaluations
 

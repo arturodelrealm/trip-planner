@@ -20,6 +20,7 @@ describe('TripPage', () => {
       [`GET /api/trips/${trip.id}/members`]: [
         { status: 200, body: { trip_version: 4, members: [] } },
       ],
+      [`GET /api/trips/${trip.id}/documents`]: [{ status: 200, body: [] }],
       [`GET /api/trips/${trip.id}/items`]: [
         { status: 200, body: itineraryFixture({ trip_version: 4 }) },
       ],

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import random
 import uuid
@@ -26,6 +27,9 @@ from app.auth.models import User
 from app.bookings.constants import BookingStatus
 from app.bookings.models import Booking
 from app.core.config import Settings
+from app.documents.constants import DocumentStatus
+from app.documents.models import Document
+from app.documents.storage import LocalDocumentStorage
 from app.itinerary.models import ItineraryItem
 from app.jobs.models import Job
 from app.jobs.service import enqueue_job
@@ -373,3 +377,48 @@ def trip_payload(**overrides: Any) -> dict[str, Any]:
         "travelers": 3,
         "budget_amount": "2500.00",
     } | overrides
+
+
+@pytest.fixture
+def document_storage(app: FastAPI, tmp_path: Path) -> LocalDocumentStorage:
+    """A storage directory of the test's own, used by both the API and test workers."""
+    storage = LocalDocumentStorage(tmp_path / "documents")
+    app.state.document_storage = storage
+    return storage
+
+
+async def insert_document(
+    db_session: AsyncSession,
+    trip_id: str,
+    actor_id: str,
+    status: DocumentStatus,
+    created_at: datetime,
+    content: bytes | None = None,
+) -> str:
+    """Stores a document row directly, without a request or job, to set up a test. With
+    `content`, the row records that file as written under its storage key."""
+    trip_uuid = uuid.UUID(trip_id)
+    version = (
+        await db_session.execute(select(Trip.version).where(Trip.id == trip_uuid))
+    ).scalar_one()
+    document = Document(
+        id=uuid.uuid4(),
+        trip_id=trip_uuid,
+        trip_version=version,
+        last_event_id=0,
+        snapshot={},
+        snapshot_at=created_at,
+        status=status,
+        actor_id=uuid.UUID(actor_id),
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    if content is not None:
+        document.format = "html"
+        document.media_type = "text/html; charset=utf-8"
+        document.storage_key = f"{document.id}.html"
+        document.sha256 = hashlib.sha256(content).hexdigest()
+        document.size_bytes = len(content)
+    db_session.add(document)
+    await db_session.commit()
+    return str(document.id)

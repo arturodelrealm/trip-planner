@@ -51,14 +51,22 @@ function toFields(body: ErrorBody): Record<string, string> {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init)
+  return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+/** A file response as a blob, for downloads that need the session's bearer token. */
+export async function apiDownload(path: string): Promise<Blob> {
+  return (await send(path, {})).blob()
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body !== undefined) headers.set('Content-Type', 'application/json')
   if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
 
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
-  if (response.ok) {
-    return (response.status === 204 ? undefined : await response.json()) as T
-  }
+  if (response.ok) return response
 
   const body = (await response.json().catch(() => ({}))) as ErrorBody
   const error = new ApiError(

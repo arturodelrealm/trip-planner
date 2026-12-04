@@ -20,6 +20,9 @@ export const ErrorCode = {
   BookingIntentConflict: 'BOOKING_INTENT_CONFLICT',
   BookingCheckNotAllowed: 'BOOKING_CHECK_NOT_ALLOWED',
   BookingNotFound: 'BOOKING_NOT_FOUND',
+  DocumentNotFound: 'DOCUMENT_NOT_FOUND',
+  DocumentNotReady: 'DOCUMENT_NOT_READY',
+  DocumentRetryNotAllowed: 'DOCUMENT_RETRY_NOT_ALLOWED',
   // Used when an error response has no body the backend wrote.
   HttpError: 'HTTP_ERROR',
   InternalError: 'INTERNAL_ERROR',
@@ -115,6 +118,15 @@ export const RejectionCode = {
   OfferNotFound: 'OFFER_NOT_FOUND',
 } as const
 export type RejectionCode = (typeof RejectionCode)[keyof typeof RejectionCode]
+
+/** `generating` means a worker is rendering the document right now. */
+export const DocumentStatus = {
+  Queued: 'queued',
+  Generating: 'generating',
+  Ready: 'ready',
+  Failed: 'failed',
+} as const
+export type DocumentStatus = (typeof DocumentStatus)[keyof typeof DocumentStatus]
 
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'

@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router'
 
+import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ItineraryPanel } from '../components/ItineraryPanel'
 import { MembersSection } from '../components/MembersSection'
 import { SearchPanel } from '../components/SearchPanel'
@@ -54,6 +55,7 @@ export function TripPage() {
       <MembersSection tripId={data.id} role={data.role} />
       <ItineraryPanel tripId={data.id} role={data.role} />
       <SearchPanel trip={data} />
+      <DocumentsPanel tripId={data.id} role={data.role} />
       <Link to={Paths.trips}>Back to your trips</Link>
     </>
   )

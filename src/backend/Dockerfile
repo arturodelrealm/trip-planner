@@ -19,7 +19,7 @@ COPY alembic ./alembic
 COPY app ./app
 RUN uv sync --frozen --no-dev
 
-RUN useradd --system --uid 10001 app
+RUN useradd --system --uid 10001 app && mkdir -p /data/documents && chown app /data/documents
 USER app
 
 EXPOSE 8000
