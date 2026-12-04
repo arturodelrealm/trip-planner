@@ -62,6 +62,7 @@ describe('NewTripPage', () => {
       [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
       [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
       [`GET /api/trips/${created.id}/items`]: [{ status: 200, body: itineraryFixture() }],
+      [`GET /api/trips/${created.id}/documents`]: [{ status: 200, body: [] }],
     })
     renderApp(Paths.newTrip)
 
@@ -87,6 +88,7 @@ describe('NewTripPage', () => {
       [`GET /api/trips/${created.id}`]: [{ status: 200, body: created }],
       [`GET /api/trips/${created.id}/members`]: [{ status: 200, body: membersFixture() }],
       [`GET /api/trips/${created.id}/items`]: [{ status: 200, body: itineraryFixture() }],
+      [`GET /api/trips/${created.id}/documents`]: [{ status: 200, body: [] }],
     })
     renderApp(Paths.newTrip)
 

@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bookings.constants import BookingStatus
 from app.core.errors import ErrorCode
+from app.documents.constants import DocumentStatus
+from app.documents.storage import LocalDocumentStorage
 from app.provider.factory import get_travel_provider
 from app.provider.interface import Category, SearchQuery
 from app.trips.constants import TripRole
@@ -23,6 +25,7 @@ from tests.conftest import (
     SharedTrip,
     auth_headers,
     insert_booking,
+    insert_document,
     insert_item,
     trip_state,
 )
@@ -57,6 +60,7 @@ _QUERY = SearchQuery(
 SAVED_OFFER = make_offer(_QUERY, offer_id="saved-offer")
 NEW_OFFER = make_offer(_QUERY, offer_id="new-offer")
 BOOKED_OFFER = make_offer(_QUERY, offer_id="booked-offer")
+DOCUMENT_CONTENT = b"<html>trip</html>"
 
 
 TRIP_ROUTES = [
@@ -148,15 +152,43 @@ TRIP_ROUTES = [
         202,
         lambda ids: {"booking_id": ids["booking_id"]},
     ),
+    TripRoute("POST", "/trips/{trip_id}/documents", TripRole.EDITOR, 202, _no_request),
+    TripRoute("GET", "/trips/{trip_id}/documents", TripRole.VIEWER, 200, _no_request),
+    TripRoute(
+        "GET",
+        "/trips/{trip_id}/documents/{document_id}",
+        TripRole.VIEWER,
+        200,
+        lambda ids: {"document_id": ids["ready_document_id"]},
+    ),
+    TripRoute(
+        "GET",
+        "/trips/{trip_id}/documents/{document_id}/file",
+        TripRole.VIEWER,
+        200,
+        lambda ids: {"document_id": ids["ready_document_id"]},
+    ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/documents/{document_id}/retry",
+        TripRole.EDITOR,
+        202,
+        lambda ids: {"document_id": ids["failed_document_id"]},
+    ),
 ]
 
 
 @pytest.fixture
 async def ids(
-    app: FastAPI, db_session: AsyncSession, shared_trip: SharedTrip, clock: FrozenClock
+    app: FastAPI,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    clock: FrozenClock,
+    document_storage: LocalDocumentStorage,
 ) -> dict[str, str]:
     """User ids of the shared trip, plus an item already in its itinerary and a booking of
-    another item. Routes that reach the provider get a fake that knows both offers."""
+    another item, a ready document with its file, and a failed document. Routes that reach
+    the provider get a fake that knows both offers."""
     fake = FakeTravelProvider(offers={offer.id: offer for offer in (SAVED_OFFER, NEW_OFFER)})
     app.dependency_overrides[get_travel_provider] = lambda: fake
     item_id = await insert_item(db_session, shared_trip.id, SAVED_OFFER, clock.now())
@@ -169,7 +201,28 @@ async def ids(
         BookingStatus.UNKNOWN,
         clock.now(),
     )
-    return shared_trip.user_ids | {"item_id": item_id, "booking_id": booking_id}
+    ready_document_id = await insert_document(
+        db_session,
+        shared_trip.id,
+        shared_trip.user_ids["editor"],
+        DocumentStatus.READY,
+        clock.now(),
+        content=DOCUMENT_CONTENT,
+    )
+    await document_storage.write(f"{ready_document_id}.html", DOCUMENT_CONTENT)
+    failed_document_id = await insert_document(
+        db_session,
+        shared_trip.id,
+        shared_trip.user_ids["editor"],
+        DocumentStatus.FAILED,
+        clock.now(),
+    )
+    return shared_trip.user_ids | {
+        "item_id": item_id,
+        "booking_id": booking_id,
+        "ready_document_id": ready_document_id,
+        "failed_document_id": failed_document_id,
+    }
 
 
 ROLE_OF = {"organizer": TripRole.ORGANIZER, "editor": TripRole.EDITOR, "viewer": TripRole.VIEWER}
@@ -188,6 +241,7 @@ async def _call(
         user_id=request.pop("user_id", ""),
         item_id=request.pop("item_id", ""),
         booking_id=request.pop("booking_id", ""),
+        document_id=request.pop("document_id", ""),
     )
     return await client.request(route.method, path, headers=headers, **request)
 

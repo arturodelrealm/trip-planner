@@ -99,12 +99,12 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 |---|---|---|---|
 | `TravelProvider` | `search`, `get_offer` (snapshots an offer when it is added, reviewed, or booked), `create_booking`, `get_booking`, `get_booking_by_reference`, with our own types (`BookingRequest`, `ProviderBooking`) and exceptions; the fake and the HTTP client pass one contract suite | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
 | `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
-| `DocumentRenderer` | `format`, `content_type`, `extension`, `render(snapshot) -> bytes` | HTML | PDF, Markdown |
+| `DocumentRenderer` | `format`, `media_type`, `extension`, `render(snapshot) -> bytes`; failures raise `DocumentRenderError` | HTML (`DOCUMENT_FORMAT=html`) | PDF, Markdown |
 
-**Documents as a black box.** The rest of the system only builds a `DocumentSnapshot` (our dataclass: trip, itinerary, pricing lines, totals, booking statuses, trip version, snapshot time) and hands it to the configured `DocumentRenderer`, which returns bytes plus content type and extension. Storage, hashing, statuses, and downloads never look inside. Templates (Jinja2) live inside the HTML renderer. Changing format means adding a renderer and setting `DOCUMENT_FORMAT`; nothing else changes.
+**Documents as a black box.** The rest of the system only builds a `DocumentSnapshot` (a Pydantic model: trip facts, the itinerary response with items, booking history, price basis, issues and budget totals, trip version, snapshot time) and hands it to the configured `DocumentRenderer`, which returns bytes and names its format, media type and extension. Storage, hashing, statuses, and downloads never look inside. Templates (Jinja2, autoescaped, `StrictUndefined`) live inside the HTML renderer, and amounts are formatted from `Decimal`, never through `float`. Renderers must be deterministic (no clock), so regenerating gives identical bytes. `build_document_renderer(settings)` in `app/documents/rendering.py` is the one place that maps `DOCUMENT_FORMAT` to a class: a new format is a new `DocumentFormat` value and a new renderer there; nothing else changes. Format, media type and storage key are stored on each document row, so changing the setting never breaks older downloads. `tests/test_document_contracts.py` runs the same suite over the HTML renderer and a plain-text test renderer.
 
 **LLM as a black box.** The assistant owns the prompt, the MCP session, and the tool loop; `LLMClient` only turns messages and tool definitions into a reply, and maps the vendor's errors to our own (`LLMUnavailable`, `LLMRateLimited`, `LLMInvalidResponse`) instead of returning empty values. Vendor and model come from settings (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`). A likely first implementation is an OpenAI-compatible chat client with a configurable base URL, which covers several hosted and free options (for example the Hugging Face inference router or a local Ollama) with one implementation; the model must support tool calling.
-| `DocumentStorage` | `write_atomic`, `open`, `exists`, `delete`, `list` | Local filesystem | Object storage (S3) |
+| `DocumentStorage` | `write(key, bytes)` (atomic), `read(key) -> bytes` (raises `StoredFileMissing`) | Local filesystem (`DOCUMENT_STORAGE_DIR`, a volume shared by `api` and `worker`) | Object storage (S3) |
 | `Clock` | `now()` | System clock | Controllable clock in tests |
 
 Interfaces use our types; vendor SDK types and HTTP details stay inside the implementation. Every implementation passes the interface's contract tests. Only the implementations listed as "now" are built.
@@ -160,6 +160,11 @@ Built routes, as covered route by route in `tests/test_trip_permissions.py`. Tha
 | `GET /trips/{id}/bookings` | 200 | 200 | 200 | 404 |
 | `GET /trips/{id}/bookings/{booking_id}` | 200 | 200 | 200 | 404 |
 | `POST /trips/{id}/bookings/{booking_id}/check` | 403 | 202 | 202 | 404 |
+| `POST /trips/{id}/documents` | 403 | 202 | 202 | 404 |
+| `GET /trips/{id}/documents` | 200 | 200 | 200 | 404 |
+| `GET /trips/{id}/documents/{document_id}` | 200 | 200 | 200 | 404 |
+| `GET /trips/{id}/documents/{document_id}/file` | 200 | 200 | 200 | 404 |
+| `POST /trips/{id}/documents/{document_id}/retry` | 403 | 202 | 202 | 404 |
 
 MCP tools are covered per role in `tests/test_mcp_tools.py`: every trip-scoped tool succeeds for viewer, editor and organizer; a nonparticipant gets the same "Trip not found." tool error as an unknown trip id; without a valid session `/mcp/` answers 401 `NOT_AUTHENTICATED` before any MCP message is handled, `tools/list` included.
 
@@ -168,8 +173,6 @@ Planned entry points, not built yet. Each must authorize through `require_trip_r
 | Entry point | Minimum role | Story |
 |---|---|---|
 | Trip detail edits | editor | US-06 |
-| Start document generation | editor | US-09 |
-| Document downloads | viewer | US-10 |
 | SSE `GET /trips/{id}/events` | viewer, re-checked while the stream is open (§13) | the SSE story |
 
 ## 6. Data model
@@ -186,7 +189,7 @@ All money is `NUMERIC(12,2)` mapped to `Decimal`, using the shared types in `app
 | `itinerary_items` | id, trip_id, offer_id, category, quote_snapshot (jsonb), quoted_price, quote_revision, valid_until, starts_at, ends_at, quoted_at | The last quote the group saw; never treated as confirmed. `quote_snapshot` is the provider's offer as received, keeping the schedule's local offsets that the `timestamptz` columns drop. Unique `(trip_id, offer_id)`: an offer is selected at most once. No stored position: items are always listed in schedule order (`starts_at`, then `ends_at`, as instants), served by an index on `(trip_id, starts_at)`. Hard-deleted on removal; the `item_removed` event keeps what it was. A removed item's bookings stay, with `itinerary_item_id` set null |
 | `trip_events` | id (bigint identity), trip_id, trip_version, kind, actor_id (null for worker events), payload, created_at | Append-only log; feeds SSE and conflict explanations. Kinds: `trip_created` (written with the trip at version 1), `member_added`, `member_role_changed` (payload includes `previous_role`), `member_removed`, `item_added` and `item_removed` (payload: item_id, offer_id, title, category, price), `booking_requested` (payload: booking_id, item_id, offer_id, title, price) and `booking_status_changed` (payload: booking_id, item_id, from, to; no actor). Booking events are written at the trip's current version without bumping it (§10), so "events since version V" does not include booking events written at V |
 | `bookings` | id, trip_id, itinerary_item_id (nullable, `ON DELETE SET NULL`), intent_id, offer_id, client_reference (unique), idempotency_key (unique), accepted_offer (jsonb), accepted_price, accepted_revision, status, provider_booking_id, failure_code, failure_message, last_provider_request_id, correlation_id, next_check_at, created_at, updated_at | Never deleted. Unique `(trip_id, intent_id)`. A partial unique index on `itinerary_item_id WHERE status IN (submitting, unknown, pending, confirmed)` allows one active booking per item. `status` has a check constraint. `accepted_*` are written once, from the offer fetched at request time, and never updated. `next_check_at` is when the next automatic step runs; null means none is scheduled, which is when "check again" is offered. An item's current booking is its latest by `created_at` |
-| `documents` | id, trip_id, trip_version, snapshot (jsonb), status, storage_key, sha256, size_bytes, error, correlation_id, timestamps | Never deleted |
+| `documents` | id, trip_id, trip_version, last_event_id, snapshot (jsonb), snapshot_at, status, format, media_type, storage_key, sha256, size_bytes, failure_code, failure_message, actor_id, correlation_id, created_at, updated_at | Never deleted; the snapshot is written once. `status` has a check constraint. File fields are set when the document turns `ready`. Index `(trip_id, created_at)` |
 | `jobs` | id, kind, payload (jsonb, default `{}`), status, attempts (default 0), run_at, locked_until, last_error, correlation_id, created_at, updated_at, finished_at | Postgres-backed queue (§12). `status` has a check constraint; `kind` is a plain `varchar(64)` without one, so a worker that meets a kind it has no handler for (for example during a rolling deploy) records the job as `failed` instead of the insert being rejected, and a new kind needs no migration. Payloads hold ids only. Index `(status, run_at)` serves the claim. No foreign keys: payloads point into other modules and the queue stays generic. Rows are kept after they finish |
 | `search_cache` | request_hash, response (jsonb), searched_at, expires_at | Short TTL; never used for booking |
 
@@ -337,18 +340,24 @@ A new attempt after `rejected` or `failed` is a new intent with a new key and re
 
 ### Fidelity to a point in time
 
-- `POST /trips/{id}/documents` (editor+) snapshots the trip, every itinerary item with its booking status and price basis, totals, and budget comparison at the current `trip_version`, in the same transaction that creates the `documents` row (`queued`) and its job. A repeated request for the same version returns the existing non-failed document.
+- `POST /trips/{id}/documents` (editor+) locks the trip row, then snapshots the trip, every itinerary item with its booking history and price basis, the issues, and the budget totals as of now, in the same transaction that creates the `documents` row (`queued`) and its `generate_document` job. It answers 202 with the document; nothing is rendered in the request.
+- **Deduplication.** Booking events do not bump the trip version, so a document records both `trip_version` and `last_event_id` (the newest `trip_events.id`). A request for the same `(trip_version, last_event_id)` returns the existing non-failed document with 200 instead of creating another. The trip row lock serializes concurrent requests, so several clicks create one document. Documents write no trip events, so they never make themselves outdated.
 - The worker renders from the **snapshot**, never from live data. Later edits therefore cannot change an existing document; a newer state produces a **new** document with a new id.
-- The document states the trip version and the snapshot time. Booking statuses and prices are as of that moment (a booking pending at snapshot time stays "pending" in that document).
-- The document list marks a document **outdated** when `document.trip_version < trip.version` and offers generating a new one; older documents remain downloadable as history.
+- The document states the trip id, trip version and snapshot time. Booking statuses and prices are as of that moment (a booking pending at snapshot time stays "pending" in that document), and so is the estimate/expired-estimate split.
+- The list (`GET /trips/{id}/documents`, newest first) marks a document **outdated** when its `trip_version` or `last_event_id` is behind the trip's; older documents remain downloadable as history.
+
+### Status and failures
+
+- Stored statuses: `queued`, `ready`, `failed`. The API reports **`generating`** for a `queued` document whose job is `running`: the handler cannot commit a status before its job completes (fenced completion, §12), and the job row is the truthful sign that a worker holds a live lease.
+- Document jobs have `DOCUMENT_MAX_ATTEMPTS = 3`. Earlier failed attempts raise, so the queue retries them with backoff; on the last attempt the handler records the document `failed` (`RENDER_FAILED`, with the error) instead of raising, so a document never waits forever.
+- `POST /trips/{id}/documents/{document_id}/retry` (editor+) re-queues the same snapshot when the document is not `ready` and has no queued or running job: it failed, or the queue gave up on its job without running the handler. Otherwise 409 `DOCUMENT_RETRY_NOT_ALLOWED`.
+- The UI polls the list every 2 s while a document is `queued` or `generating`, and stops otherwise. Everything lives in the database, so a reload restores the same state.
 
 ### Storage integrity (row ↔ file)
 
-- Write to a temporary file → fsync → atomic rename to `documents/{id}.{ext}` → compute sha256 and size → mark `ready` in a transaction. A crash before the commit leaves the job's lease to expire; the job reruns and overwrites or sweeps the orphan.
-- Download (viewer+) verifies that the file exists and the hash matches. If not, the document is marked `failed (FILE_MISSING | HASH_MISMATCH)` and is never served as valid.
-- The snapshot lives in the database, so a failed or missing file can be regenerated with identical content.
-- A periodic sweep reconciles in both directions: `ready` rows without a valid file → `failed`; files without a row → deleted; `generating` jobs with an expired lease → retried.
-- States: `queued`, `generating`, `ready`, `failed`; a failed document can be retried.
+- The handler renders, then `DocumentStorage.write` does temp file in the same directory → fsync → atomic rename to `{id}.{ext}` → fsync of the directory. Only then, in the transaction that completes the job, are sha256, size, format and media type recorded and the row set `ready`. A crash before that commit leaves the document `queued`; the job reruns after its lease and writes the same bytes (rendering is deterministic). A failed write removes its temporary file and leaves any previous file intact.
+- Download (`GET …/{document_id}/file`, viewer+) serves only `ready` documents, after checking that the file exists and its size and sha256 match the row. If not, the row is marked `failed` (`FILE_MISSING` or `HASH_MISMATCH`) and the request answers 409 `DOCUMENT_NOT_READY`; the file is never served. Downloads are sent as attachments with `Cache-Control: private, no-store`.
+- The snapshot lives in the database, so a failed or missing file is regenerated by retry with identical content.
 
 ## 12. Jobs
 
@@ -377,7 +386,7 @@ Concurrent workers skip each other's rows instead of waiting, and no lock is hel
 
 **A job's `failed` status is internal.** It means the queue gave up, not that the business operation failed. It is never mapped to a domain outcome: a booking whose job the queue gives up on keeps its status. Its chain of follow-up jobs ends there, so "check again" (§10) is accepted for any unresolved booking that has no queued or running job, and the UI offers it once the booking's scheduled step is long overdue.
 
-**Registry.** `build_registry(settings, provider, clock)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). The worker process builds the `TravelProvider` from settings and closes it on exit. Kinds: `submit_booking` and `check_booking` (§10), both with the default attempt limit; the booking's own step count, not the job's attempts, decides when a booking stops being retried.
+**Registry.** `build_registry(settings, provider, clock)` in `app/jobs/registry.py` is the only place kinds are mapped to handlers, and the worker receives it as a parameter (tests pass their own). The worker process builds the `TravelProvider` from settings and closes it on exit. Kinds: `submit_booking` and `check_booking` (§10), both with the default attempt limit (the booking's own step count, not the job's attempts, decides when a booking stops being retried), and `generate_document` (§11) with 3 attempts. The registry also builds the document renderer and storage from settings.
 
 ## 13. Status updates (SSE)
 
@@ -500,7 +509,10 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - No cross-supplier rollback (out of scope); partial outcomes are reported per item.
 - An `unknown` booking may remain unresolved while the provider is down; it is shown as such, and after `BOOKING_MAX_CHECKS` steps it waits for "check again".
 - Booking status reaches the UI by polling the itinerary every 3 s while a booking is in flight; there is no push yet (SSE is a later story).
-- Booking events do not bump the trip version, so a document deduplicated by `trip_version` (US-09) must also account for booking changes, for example by comparing the latest event id.
+- Documents are deduplicated by trip version and newest trip event, not by time: a quote that expires after a document was made does not make it outdated, although a new snapshot would count it as an expired estimate.
+- No periodic document sweep: a missing or altered file is detected when someone downloads it, and recovered by retry. A crash between the atomic write and the job's completion leaves a complete file the rerun overwrites; a hard kill during the write can leave a `.<key>.*.tmp` file, which nothing removes yet.
+- Document status reaches the UI by polling every 2 s while a document is in progress; there is no push yet (SSE is a later story).
+- Only HTML is built. A document is a self-contained page the browser can print to PDF; a native PDF is a new renderer (§4).
 - `last_provider_request_id` is recorded from provider errors only; a successful booking body carries no request id in our types.
 - No booking cancellation, payment, or refund (out of scope); a confirmed booking blocks its item's removal for good.
 - A mock fixture reset makes the provider forget bookings the application still records.
@@ -521,13 +533,13 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - An offer can be selected once per trip; two identical rooms need two offers.
 - Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment.
-- Expired and revoked session rows are not purged yet. A purge needs a periodic job, which does not exist yet (booking polling is a chain of per-booking jobs, not a periodic one); it will come with the document storage sweep.
+- Expired and revoked session rows are not purged yet. A purge needs a periodic job, which does not exist yet (booking polling is a chain of per-booking jobs, not a periodic one); it will come with the first periodic job.
 - Job rows are never purged. Finished rows are the diagnostic trail (attempts, `last_error`, `correlation_id`); a long-lived deployment would need a retention job.
 - Leases are timed by each worker's clock, not the database's. Skew between worker hosts can make a live lease look expired, so two handler runs of the same job can overlap; the fence still lets only one of them complete or record a failure, and external effects rely on handler idempotency. Containers on one host share its clock.
 - No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
 - `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
 - The worker installs its signal handlers through the Unix event loop, so it runs in the Linux container, not directly on Windows.
-- MCP covers trips, itinerary issues, budget, and search for now; booking statuses (US-07/08) and documents arrive as those features do. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
+- MCP covers trips, itinerary issues, budget, and search for now; booking statuses arrive with their tools; there is no document tool (US-10 does not require one), so the assistant cannot list or read documents. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
 - The MCP endpoint is `/mcp/` with a trailing slash, because the SDK app is mounted; `/mcp` redirects.
 
 ## 20. Decisions

@@ -78,6 +78,7 @@ function renderSearch(
   const fetchMock = mockApi({
     [`GET ${TRIP}`]: [{ status: 200, body: tripFixture({ role }) }],
     [`GET ${TRIP}/members`]: [{ status: 200, body: membersFixture() }],
+    [`GET ${TRIP}/documents`]: [{ status: 200, body: [] }],
     [`GET ${TRIP}/items`]: [{ status: 200, body: itineraryFixture() }],
     [`POST ${SEARCH}`]: [response],
     ...routes,

@@ -114,6 +114,7 @@ function renderTrip(role: TripRole, items: Routes[string], routes: Routes = {}) 
   const fetchMock = mockApi({
     [`GET ${TRIP}`]: [{ status: 200, body: tripFixture({ role, version: 3 }) }],
     [`GET ${TRIP}/members`]: [{ status: 200, body: membersFixture() }],
+    [`GET ${TRIP}/documents`]: [{ status: 200, body: [] }],
     [`GET ${ITEMS}`]: items,
     ...routes,
   })

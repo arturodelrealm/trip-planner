@@ -18,6 +18,8 @@ x-backend-env: &backend-env
   BOOKING_MAX_CHECKS: ${BOOKING_MAX_CHECKS:-8}
   BOOKING_POLL_BASE_SECONDS: ${BOOKING_POLL_BASE_SECONDS:-5}
   BOOKING_POLL_MAX_SECONDS: ${BOOKING_POLL_MAX_SECONDS:-300}
+  DOCUMENT_FORMAT: ${DOCUMENT_FORMAT:-html}
+  DOCUMENT_STORAGE_DIR: ${DOCUMENT_STORAGE_DIR:-/data/documents}
 
 services:
   # One-shot: applies migrations and idempotent seed data before the API starts.
@@ -35,6 +37,8 @@ services:
     image: travel-backend:local
     restart: unless-stopped
     environment: *backend-env
+    volumes:
+      - documents:/data/documents
     ports:
       - "${API_PORT:-8020}:8000"
     depends_on:
@@ -52,6 +56,8 @@ services:
     command: ["python", "-m", "app.jobs.worker"]
     restart: unless-stopped
     environment: *backend-env
+    volumes:
+      - documents:/data/documents
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -185,3 +191,5 @@ volumes:
   uv_cache:
   python_venvs:
   frontend_node_modules:
+  # Trip document files, shared by the API (downloads) and the worker (generation).
+  documents:

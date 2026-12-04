@@ -15,3 +15,5 @@ class JobKind(StrEnum):
     SUBMIT_BOOKING = "submit_booking"
     # Finds out what the provider did with a booking whose outcome is not final yet.
     CHECK_BOOKING = "check_booking"
+    # Renders a trip document from its stored snapshot and stores the file.
+    GENERATE_DOCUMENT = "generate_document"

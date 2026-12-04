@@ -532,7 +532,11 @@ def test_the_production_registry_handles_booking_submission_and_checks(
 ) -> None:
     registry = build_registry(settings, FakeTravelProvider(), clock)
 
-    assert set(registry) == {JobKind.SUBMIT_BOOKING, JobKind.CHECK_BOOKING}
+    assert set(registry) == {
+        JobKind.SUBMIT_BOOKING,
+        JobKind.CHECK_BOOKING,
+        JobKind.GENERATE_DOCUMENT,
+    }
 
 
 @pytest.mark.parametrize("crash", [False, True], ids=["stopped", "crashed"])
