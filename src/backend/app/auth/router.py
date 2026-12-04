@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.auth import service
 from app.auth.dependencies import CurrentUserDep
-from app.auth.schemas import LoginRequest, LoginResponse, UserOut
+from app.auth.schemas import LoginRequest, LoginResponse, RegisterRequest, UserOut
 from app.core.clock import ClockDep
 from app.core.config import Settings, get_settings
 from app.core.db import SessionDep
@@ -31,6 +31,31 @@ async def login(
         clock=clock,
         session_ttl=timedelta(hours=settings.session_ttl_hours),
     )
+    return _login_response(result)
+
+
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+async def register(
+    body: RegisterRequest,
+    session: SessionDep,
+    clock: ClockDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> LoginResponse:
+    result = await service.register(
+        session,
+        username=body.username,
+        password=body.password,
+        clock=clock,
+        session_ttl=timedelta(hours=settings.session_ttl_hours),
+    )
+    return _login_response(result)
+
+
+def _login_response(result: service.LoginResult) -> LoginResponse:
     return LoginResponse(
         access_token=result.token,
         expires_at=result.expires_at,

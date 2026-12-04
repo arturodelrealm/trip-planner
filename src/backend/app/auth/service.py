@@ -5,11 +5,13 @@ from datetime import datetime, timedelta
 
 from fastapi import status
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import AuthSession, User
 from app.auth.security import (
     dummy_password_hash,
+    hash_password,
     hash_session_token,
     new_session_token,
     normalize_username,
@@ -51,6 +53,37 @@ async def login(
     if user is None or not password_ok:
         raise _invalid_credentials()
 
+    return await _start_session(session, user=user, clock=clock, session_ttl=session_ttl)
+
+
+async def register(
+    session: AsyncSession,
+    *,
+    username: str,
+    password: str,
+    clock: Clock,
+    session_ttl: timedelta,
+) -> LoginResult:
+    normalized = normalize_username(username)
+    password_hash = await asyncio.to_thread(hash_password, password)
+    user = User(username=normalized, display_name=normalized, password_hash=password_hash)
+    session.add(user)
+    try:
+        await session.flush()
+    except IntegrityError:
+        # The unique constraint also catches two registrations racing for one name.
+        await session.rollback()
+        raise AppError(
+            ErrorCode.USERNAME_TAKEN,
+            "That username is already taken.",
+            status.HTTP_409_CONFLICT,
+        ) from None
+    return await _start_session(session, user=user, clock=clock, session_ttl=session_ttl)
+
+
+async def _start_session(
+    session: AsyncSession, *, user: User, clock: Clock, session_ttl: timedelta
+) -> LoginResult:
     token = new_session_token()
     now = clock.now()
     auth_session = AuthSession(

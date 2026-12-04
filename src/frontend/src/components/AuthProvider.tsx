@@ -6,7 +6,7 @@ import { SESSION_STORAGE_KEY } from '../constants'
 import { AuthContext, type AuthState } from '../hooks/useAuth'
 import { Paths } from '../routes'
 import { setAuthToken, setUnauthorizedHandler } from '../services/api'
-import { login, logout, type User } from '../services/auth'
+import { login, logout, register, type LoginResponse, type User } from '../services/auth'
 
 interface StoredSession {
   token: string
@@ -47,16 +47,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
   }, [clear, navigate])
 
-  const value = useMemo<AuthState>(
-    () => ({
+  const value = useMemo<AuthState>(() => {
+    function start(result: LoginResponse) {
+      const next = { token: result.access_token, user: result.user }
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next))
+      setAuthToken(next.token)
+      setSession(next)
+    }
+    return {
       user: session?.user ?? null,
-      signIn: async (username, password) => {
-        const result = await login(username, password)
-        const next = { token: result.access_token, user: result.user }
-        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next))
-        setAuthToken(next.token)
-        setSession(next)
-      },
+      signIn: async (username, password) => start(await login(username, password)),
+      signUp: async (username, password) => start(await register(username, password)),
       signOut: async () => {
         try {
           await logout()
@@ -65,9 +66,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           navigate(Paths.login, { replace: true })
         }
       },
-    }),
-    [session, clear, navigate],
-  )
+    }
+  }, [session, clear, navigate])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
