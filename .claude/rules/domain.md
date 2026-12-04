@@ -4,8 +4,8 @@ Source of truth: [prd.md](../../prd.md), [openAPI.json](../../openAPI.json), [do
 
 ## Identity
 
-- Minimal login: seeded users, Argon2 password hashes, opaque session tokens stored hashed with expiry, revocable on logout
-- No registration, email, password reset, or invitations
+- Minimal login: seeded users plus simple registration (username + password), Argon2 password hashes, opaque session tokens stored hashed with expiry, revocable on logout
+- No email, password reset, or invitations
 
 ## Trips and permissions
 

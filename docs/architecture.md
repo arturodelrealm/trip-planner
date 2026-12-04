@@ -127,7 +127,7 @@ Enforced with `import-linter` in `make check`:
 
 ## 5. Identity and authorization
 
-- **Minimal login.** Seeded test users (organizer, editor, viewer, outsider) with demo passwords. `POST /auth/login` (username + password) returns an opaque session token: random, stored hashed in `sessions` with an expiry, sent as `Authorization: Bearer`. `POST /auth/logout` revokes it. Passwords are hashed with a standard library (Argon2). No registration, email, password reset, or invitations; trip membership is managed by organizers among existing users.
+- **Minimal login.** Seeded test users (organizer, editor, viewer, outsider) with demo passwords. `POST /auth/login` (username + password) returns an opaque session token: random, stored hashed in `sessions` with an expiry, sent as `Authorization: Bearer`. `POST /auth/logout` revokes it. `POST /auth/register` (username + password of at least 8 characters) creates a user, with the username as display name, and signs them in; a taken username, compared case-insensitively, is 409 `USERNAME_TAKEN`, and the unique constraint settles concurrent registrations. A new user belongs to no trip until they create one or an organizer adds them. Passwords are hashed with a standard library (Argon2). No email, password reset, or invitations; trip membership is managed by organizers among existing users.
 - `trip_members(trip_id, user_id, role)` with `viewer < editor < organizer`. Higher roles inherit lower ones.
 - **Participant** = any member of the trip, whatever the role. **Nonparticipant** = any authenticated user without a `trip_members` row for that trip, even if they belong to other trips.
 - A single dependency, `require_trip_role(min_role)` in `app/trips/dependencies.py` (it reads the `trip_id` path parameter), is used by REST routes, the SSE endpoint, document downloads, and every MCP tool. Its role lookup is the plain query `trips.queries.get_member_role`, which MCP tools reuse without FastAPI.
@@ -567,7 +567,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 | 1 | Frontend stack | **Decided:** React + TypeScript + Vite (§17a) |
 | 2 | Document format | **Decided:** self-contained HTML behind `DocumentRenderer`; other formats are new renderers (§4) |
 | 3 | LLM vendor and model | OpenAI-compatible client; development and evaluations use Groq's free tier with `openai/gpt-oss-120b`. The final vendor stays a configuration choice (`LLM_BASE_URL`, `LLM_MODEL`) |
-| 4 | Identities | **Decided:** minimal login form with seeded users and opaque sessions; no email or registration (§5) |
+| 4 | Identities | **Decided:** minimal login form with seeded users, simple username + password registration, and opaque sessions; no email (§5) |
 | 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |
 | 6 | Sharing | **Decided:** organizer grants viewer or editor by username; organizer membership locked; membership changes are versioned trip writes (§5) |
 | 7 | Job queue | **Decided:** our own `jobs` table rather than a library, so enqueue joins the caller's SQLAlchemy transaction on asyncpg. `SKIP LOCKED` claim, fixed 300 s lease without heartbeat, fenced completion on `attempts`, equal-jitter backoff, per-kind max attempts, one job at a time per worker, rows kept (§12) |

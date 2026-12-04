@@ -4,6 +4,7 @@ export const ErrorCode = {
   ValidationError: 'VALIDATION_ERROR',
   NotAuthenticated: 'NOT_AUTHENTICATED',
   InvalidCredentials: 'INVALID_CREDENTIALS',
+  UsernameTaken: 'USERNAME_TAKEN',
   Forbidden: 'FORBIDDEN',
   NotFound: 'NOT_FOUND',
   AlreadyMember: 'ALREADY_MEMBER',
