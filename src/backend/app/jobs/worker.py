@@ -10,6 +10,9 @@ import structlog
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+# Handlers reach only some models, so foreign keys to the rest (for example
+# bookings.itinerary_item_id) would not resolve when a handler writes a row.
+import app.all_models  # noqa: F401
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
 from app.core.db import create_engine, create_sessionmaker
