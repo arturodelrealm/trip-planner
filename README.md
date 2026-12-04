@@ -205,6 +205,8 @@ Booking timing is configurable: `BOOKING_MAX_CHECKS` (8 steps per chain), `BOOKI
 | `make eval` | Deterministic search and assistant evaluations (no model, free) |
 | `make eval-llm` | Model-backed assistant evaluations (requires `LLM_API_KEY`; cost documented here once measured) |
 
+CI ([`.github/workflows/checks.yml`](.github/workflows/checks.yml)) runs everything `make check` runs (including `check-migrations` and `eval`) on every pull request and every push to `main`, through the same `./task.sh` runner. `make eval-llm` never runs in CI.
+
 ## Development harness
 
 AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.md](CLAUDE.md)) and the path-scoped rules in [`.claude/rules/`](.claude/rules/). Work is researched and planned with the APGE researcher and planner, implemented directly, and verified by an independent evaluator (per story, and per task where the risk is high), using [`.claude/skills/`](.claude/skills/) and [`.claude/agents/`](.claude/agents/); plans and evaluator reports stay local under `.apge/` (gitignored) and are summarized in each PR. Details: [docs/development-workflow.md](docs/development-workflow.md).

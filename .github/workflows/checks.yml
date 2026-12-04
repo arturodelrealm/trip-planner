@@ -1,0 +1,89 @@
+name: checks
+
+# Every step calls ./task.sh, the same Docker-based runner used locally, so CI and
+# `./task.sh check` cannot drift. eval-llm needs a paid API key and never runs here.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  COMPOSE_FILE: docker-compose.yml:.github/compose.ci.yml
+
+jobs:
+  python-static:
+    name: Python static checks and migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - &cache-dirs
+        name: Create cache directories
+        run: |
+          echo "CI_CACHE_DIR=$RUNNER_TEMP/ci-cache" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/ci-cache/uv" "$RUNNER_TEMP/ci-cache/node_modules"
+      - &uv-cache
+        name: Restore uv cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CI_CACHE_DIR }}/uv
+          key: uv-${{ hashFiles('src/backend/uv.lock', 'src/provider_mock/uv.lock') }}
+          restore-keys: uv-
+      - run: ./task.sh contract-unchanged
+      - run: ./task.sh format-check
+      - run: ./task.sh lint
+      - run: ./task.sh typecheck
+      - run: ./task.sh lint-imports
+      - run: ./task.sh check-migrations
+      - &down
+        name: Stop containers
+        if: always()
+        run: docker compose --profile tools down
+
+  backend-tests:
+    name: Backend tests and evaluations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - *cache-dirs
+      - *uv-cache
+      - run: ./task.sh test
+      - run: ./task.sh eval
+      - *down
+
+  provider-mock:
+    name: Provider mock tests and contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - *cache-dirs
+      - *uv-cache
+      - run: ./task.sh test-mock
+      - run: ./task.sh contract-test
+      - *down
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - *cache-dirs
+      - name: Restore node_modules
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CI_CACHE_DIR }}/node_modules
+          key: node-modules-${{ hashFiles('src/frontend/package-lock.json') }}
+      - run: ./task.sh lint-frontend
+      - run: ./task.sh format-check-frontend
+      - run: ./task.sh build-frontend
+      - run: ./task.sh test-frontend
