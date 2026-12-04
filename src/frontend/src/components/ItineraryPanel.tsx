@@ -1,14 +1,25 @@
 import { useState } from 'react'
 
-import { PriceBasis, TripRole } from '../constants'
+import { ACTIVE_BOOKING_STATUSES, PriceBasis, TripRole } from '../constants'
 import { itineraryErrorMessage, useItinerary, useRemoveItem } from '../hooks/useItinerary'
 import { formatInstant } from '../lib/dates'
 import { formatMoney } from '../lib/money'
 import type { ItineraryItem } from '../services/itinerary'
+import { BookingSection } from './BookingSection'
 
 const BASIS_LABELS: Record<PriceBasis, string> = {
   [PriceBasis.Estimate]: 'Estimate',
   [PriceBasis.ExpiredEstimate]: 'Expired estimate',
+  [PriceBasis.Confirmed]: 'Confirmed',
+  [PriceBasis.Pending]: 'Pending',
+  [PriceBasis.Unknown]: 'Unknown',
+}
+
+const QUOTE_BASES: readonly PriceBasis[] = [PriceBasis.Estimate, PriceBasis.ExpiredEstimate]
+
+function hasActiveBooking(item: ItineraryItem): boolean {
+  const [current] = item.bookings
+  return current !== undefined && ACTIVE_BOOKING_STATUSES.includes(current.status)
 }
 
 /** The trip's shared plan. Editing controls are shown to editors and organizers; the server
@@ -54,7 +65,8 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
           {items.map((item) => (
             <li key={item.id} className="offer">
               <ItemView item={item} />
-              {canEdit && (
+              <BookingSection tripId={tripId} item={item} canEdit={canEdit} />
+              {canEdit && !hasActiveBooking(item) && (
                 <p>
                   <button
                     type="button"
@@ -118,6 +130,10 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
 function ItemView({ item }: { item: ItineraryItem }) {
   const { offer } = item
   const expired = item.price_basis === PriceBasis.ExpiredEstimate
+  // A booked or in-flight item is priced at the terms accepted for its current booking.
+  const [current] = item.bookings
+  const quoted = QUOTE_BASES.includes(item.price_basis) || current === undefined
+  const price = quoted ? offer.price : current.accepted_price
   return (
     <>
       <strong>{offer.title}</strong>{' '}
@@ -131,7 +147,7 @@ function ItemView({ item }: { item: ItineraryItem }) {
       </p>
       <p>
         <span className="badge">{BASIS_LABELS[item.price_basis]}</span>{' '}
-        {formatMoney(offer.price, offer.currency)} total
+        {formatMoney(price, offer.currency)} total{!quoted && ' (accepted)'}
         {!offer.available && ' · Unavailable at last quote'}
       </p>
       <p className="muted">

@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy import MetaData
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -42,3 +43,9 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def constraint_name(exc: IntegrityError) -> str | None:
+    """The violated constraint, to tell which uniqueness rule a concurrent writer hit."""
+    # asyncpg's own exception, which carries the constraint name, is the DBAPI error's cause.
+    return getattr(exc.orig.__cause__, "constraint_name", None) if exc.orig else None

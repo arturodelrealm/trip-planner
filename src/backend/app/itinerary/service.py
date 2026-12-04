@@ -4,18 +4,14 @@ from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bookings.queries import has_active_booking, item_not_found
 from app.core.clock import Clock
 from app.core.errors import AppError, ErrorCode
 from app.itinerary.models import ItineraryItem
 from app.itinerary.schemas import ItemCreate
-from app.itinerary.snapshot import dump_offer, load_offer
-from app.provider.interface import (
-    Offer,
-    ProviderError,
-    ProviderNotFound,
-    ProviderRateLimited,
-    TravelProvider,
-)
+from app.provider.interface import Offer, TravelProvider
+from app.provider.offers import current_offer
+from app.provider.snapshot import dump_offer, load_offer
 from app.trips.constants import TripEventKind
 from app.trips.service import record_trip_change
 
@@ -34,7 +30,12 @@ async def add_item(
     # Give the connection back to the pool before waiting on the provider; nothing is
     # locked or written until the provider has answered.
     await session.rollback()
-    offer = await _current_offer(provider, data.offer_id)
+    offer = await current_offer(
+        provider,
+        data.offer_id,
+        unavailable_message="The provider could not confirm this option's current terms, so "
+        "it was not added. Try again shortly.",
+    )
     if not offer.available:
         raise AppError(
             ErrorCode.OFFER_UNAVAILABLE,
@@ -91,16 +92,13 @@ async def remove_item(
     expected_version: int,
     clock: Clock,
 ) -> None:
-    """Deletes the item; the `item_removed` event keeps what it was."""
+    """Deletes the item; the `item_removed` event keeps what it was. Refused while a booking
+    of the item may exist, or exists, at the provider."""
     item = await session.scalar(
         select(ItineraryItem).where(ItineraryItem.id == item_id, ItineraryItem.trip_id == trip_id)
     )
     if item is None:
-        raise AppError(
-            ErrorCode.ITEM_NOT_FOUND,
-            "This item is not in the trip's itinerary.",
-            status.HTTP_404_NOT_FOUND,
-        )
+        raise item_not_found()
     await record_trip_change(
         session,
         trip_id=trip_id,
@@ -110,30 +108,21 @@ async def remove_item(
         payload=_event_payload(item.id, load_offer(item.quote_snapshot)),
         clock=clock,
     )
+    # A booking request locks the same row before inserting, so either it waits for this
+    # removal and finds no item, or this check sees its committed booking.
+    locked = await session.scalar(
+        select(ItineraryItem.id).where(ItineraryItem.id == item_id).with_for_update()
+    )
+    if locked is None:
+        raise item_not_found()
+    if await has_active_booking(session, item_id):
+        raise AppError(
+            ErrorCode.ITEM_HAS_ACTIVE_BOOKING,
+            "This item has a booking in progress or confirmed, so it cannot be removed.",
+            status.HTTP_409_CONFLICT,
+        )
     await session.delete(item)
     await session.commit()
-
-
-async def _current_offer(provider: TravelProvider, offer_id: str) -> Offer:
-    try:
-        return await provider.get_offer(offer_id)
-    except ProviderNotFound as exc:
-        raise AppError(
-            ErrorCode.OFFER_NOT_FOUND,
-            "The provider no longer offers this option.",
-            status.HTTP_404_NOT_FOUND,
-            details={"provider_request_id": exc.request_id},
-        ) from exc
-    except ProviderError as exc:
-        retry_after = exc.retry_after if isinstance(exc, ProviderRateLimited) else None
-        raise AppError(
-            ErrorCode.PROVIDER_UNAVAILABLE,
-            "The provider could not confirm this option's current terms, so it was not "
-            "added. Try again shortly.",
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            details={"provider_request_id": exc.request_id},
-            headers={"Retry-After": str(retry_after)} if retry_after is not None else None,
-        ) from exc
 
 
 def _event_payload(item_id: uuid.UUID, offer: Offer) -> dict[str, str]:

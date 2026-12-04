@@ -1,15 +1,12 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.bookings.schemas import BookingOut
 from app.core.money import Currency, MoneyAmount
 from app.planning.itinerary import IssueCode, PriceBasis
-from app.search.schemas import OfferOut
-
-# The contract's offerId bounds.
-OfferId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+from app.search.schemas import OfferId, OfferOut
 
 
 class ItemCreate(BaseModel):
@@ -32,6 +29,8 @@ class ItemOut(BaseModel):
     offer: OfferOut
     price_basis: PriceBasis
     quoted_at: datetime
+    # Every booking attempt of the item, newest first; the first one is the current booking.
+    bookings: list[BookingOut]
 
 
 class IssueOut(BaseModel):

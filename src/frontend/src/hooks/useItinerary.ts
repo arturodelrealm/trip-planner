@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ErrorCode } from '../constants'
+import { isInFlight } from '../lib/bookings'
 import { ApiError } from '../services/api'
 import {
   addItem,
@@ -16,8 +17,21 @@ export const itineraryKeys = {
   detail: (tripId: string) => [...tripKeys.detail(tripId), 'itinerary'] as const,
 }
 
+export const BOOKING_POLL_MS = 3000
+
+/** True while some item's current booking may still change on its own. */
+export function hasBookingInFlight(itinerary: Itinerary | undefined, now = Date.now()): boolean {
+  return (itinerary?.items ?? []).some(
+    ({ bookings: [current] }) => current !== undefined && isInFlight(current, now),
+  )
+}
+
 export function useItinerary(tripId: string) {
-  return useQuery({ queryKey: itineraryKeys.detail(tripId), queryFn: () => getItinerary(tripId) })
+  return useQuery({
+    queryKey: itineraryKeys.detail(tripId),
+    queryFn: () => getItinerary(tripId),
+    refetchInterval: (query) => (hasBookingInFlight(query.state.data) ? BOOKING_POLL_MS : false),
+  })
 }
 
 function useItineraryMutation<Variables>(

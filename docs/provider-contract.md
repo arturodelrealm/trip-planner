@@ -75,3 +75,10 @@ Search warnings per supplier: `PROVIDER_UNAVAILABLE`, `PROVIDER_TIMEOUT`, `RATE_
 | Search 400 | The application validates requests before calling, so a 400 means our bug or an input we did not anticipate: reported as a `failed` search group and logged, never as an empty result |
 | Retrying a failed search | Not done automatically: 429 and 503 are shown as a `failed` search with `retry_after`; the user decides when to search again |
 | Transport origin | Trips store none; the application's search request carries an optional `origin`, required for transport |
+| `POST /bookings` answers that are neither documented outcomes nor proof of rejection (timeout, transport error, 5xx other than 503, an unexpected status, an unreadable 200/201) | The outcome is unknown: the booking becomes `unknown` and is reconciled. Only 400, 404, 409 `OFFER_CHANGED` / `OFFER_UNAVAILABLE`, 429 and 503 prove nothing was created |
+| 404 on `POST /bookings` (unknown offer) | Not listed for the operation; treated as proof that nothing was created (`rejected`, `failure_code=OFFER_NOT_FOUND`) |
+| 503 `Retry-After` | The contract documents it only for 429; we honor it on 503 too when present. The mock's 503 sends none, so the booking backoff applies |
+| 401 | A configuration error, never a booking outcome: the job is retried by the queue and the booking keeps its status |
+| 404 on `GET /bookings/{id}` for a booking we created | Proves nothing (only a fixture reset can cause it); the booking keeps its status and checks continue |
+| Mock: replay while the whole provider is failing | The mock checks its failure mode before resolving the key, so a replay during an outage gets 503, not the stored booking; reconciliation simply tries again later |
+| Mock: how to produce `unknown` | Its timing-out supplier answers `POST /bookings` with an immediate 503, so a lost response (`/_control/next-booking {"lostResponse": true}`) with a client read timeout below `MOCK_LOST_RESPONSE_DELAY_SECONDS` is the way to exercise `unknown` |

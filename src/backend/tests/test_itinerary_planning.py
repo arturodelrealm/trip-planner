@@ -6,6 +6,9 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
+from app.bookings.constants import BookingStatus
 from app.planning.itinerary import (
     IssueCode,
     PlannedItem,
@@ -77,6 +80,28 @@ def test_a_quote_expires_at_valid_until_measured_with_the_given_now() -> None:
     assert price_basis(item, NOW - timedelta(seconds=1)) == PriceBasis.ESTIMATE
     assert price_basis(item, NOW) == PriceBasis.EXPIRED_ESTIMATE
     assert _codes([item]) == [IssueCode.EXPIRED_QUOTE]
+
+
+@pytest.mark.parametrize(
+    ("current_booking", "fresh_quote", "expired_quote"),
+    [
+        (None, PriceBasis.ESTIMATE, PriceBasis.EXPIRED_ESTIMATE),
+        (BookingStatus.SUBMITTING, PriceBasis.PENDING, PriceBasis.PENDING),
+        (BookingStatus.PENDING, PriceBasis.PENDING, PriceBasis.PENDING),
+        (BookingStatus.UNKNOWN, PriceBasis.UNKNOWN, PriceBasis.UNKNOWN),
+        (BookingStatus.CONFIRMED, PriceBasis.CONFIRMED, PriceBasis.CONFIRMED),
+        # Nothing exists at the provider, so the item is priced by its quote again.
+        (BookingStatus.FAILED, PriceBasis.ESTIMATE, PriceBasis.EXPIRED_ESTIMATE),
+        (BookingStatus.REJECTED, PriceBasis.ESTIMATE, PriceBasis.EXPIRED_ESTIMATE),
+    ],
+)
+def test_the_current_booking_sets_the_price_basis_whatever_the_quote_expiry(
+    current_booking: BookingStatus | None, fresh_quote: PriceBasis, expired_quote: PriceBasis
+) -> None:
+    item = replace(FULL_STAY, valid_until=NOW)
+
+    assert price_basis(item, NOW - timedelta(seconds=1), current_booking) == fresh_quote
+    assert price_basis(item, NOW, current_booking) == expired_quote
 
 
 def test_a_complete_valid_itinerary_has_no_issues() -> None:

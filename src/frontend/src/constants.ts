@@ -15,6 +15,11 @@ export const ErrorCode = {
   OfferNotFound: 'OFFER_NOT_FOUND',
   OfferUnavailable: 'OFFER_UNAVAILABLE',
   ProviderUnavailable: 'PROVIDER_UNAVAILABLE',
+  OfferChanged: 'OFFER_CHANGED',
+  ItemHasActiveBooking: 'ITEM_HAS_ACTIVE_BOOKING',
+  BookingIntentConflict: 'BOOKING_INTENT_CONFLICT',
+  BookingCheckNotAllowed: 'BOOKING_CHECK_NOT_ALLOWED',
+  BookingNotFound: 'BOOKING_NOT_FOUND',
   // Used when an error response has no body the backend wrote.
   HttpError: 'HTTP_ERROR',
   InternalError: 'INTERNAL_ERROR',
@@ -58,6 +63,9 @@ export type SupplierWarningCode = (typeof SupplierWarningCode)[keyof typeof Supp
 export const PriceBasis = {
   Estimate: 'estimate',
   ExpiredEstimate: 'expired_estimate',
+  Confirmed: 'confirmed',
+  Pending: 'pending',
+  Unknown: 'unknown',
 } as const
 export type PriceBasis = (typeof PriceBasis)[keyof typeof PriceBasis]
 
@@ -70,6 +78,42 @@ export const IssueCode = {
   NightsWithoutAccommodation: 'NIGHTS_WITHOUT_ACCOMMODATION',
 } as const
 export type IssueCode = (typeof IssueCode)[keyof typeof IssueCode]
+
+export const BookingStatus = {
+  Submitting: 'submitting',
+  Unknown: 'unknown',
+  Pending: 'pending',
+  Confirmed: 'confirmed',
+  Failed: 'failed',
+  Rejected: 'rejected',
+} as const
+export type BookingStatus = (typeof BookingStatus)[keyof typeof BookingStatus]
+
+/** A booking in one of these statuses may exist at the provider, or does. */
+export const ACTIVE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  BookingStatus.Submitting,
+  BookingStatus.Unknown,
+  BookingStatus.Pending,
+  BookingStatus.Confirmed,
+]
+
+/** A term of the item's quote that the live offer no longer matches. */
+export const ReviewField = {
+  Price: 'price',
+  Revision: 'revision',
+  Availability: 'availability',
+  Schedule: 'schedule',
+} as const
+export type ReviewField = (typeof ReviewField)[keyof typeof ReviewField]
+
+/** `failure_code` of a booking the provider refused to create. */
+export const RejectionCode = {
+  OfferChanged: 'OFFER_CHANGED',
+  OfferUnavailable: 'OFFER_UNAVAILABLE',
+  BadRequest: 'BAD_REQUEST',
+  OfferNotFound: 'OFFER_NOT_FOUND',
+} as const
+export type RejectionCode = (typeof RejectionCode)[keyof typeof RejectionCode]
 
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'

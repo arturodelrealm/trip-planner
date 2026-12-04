@@ -76,6 +76,42 @@ class SearchOutcome:
     searched_at: datetime
 
 
+class ProviderBookingStatus(StrEnum):
+    """The provider's outcome for a booking. Whether our request reached it at all is a
+    local state, never one of these."""
+
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class BookingRequest:
+    """One attempt to book an offer at the terms the user accepted. Retrying an intent
+    sends the same request with the same `idempotency_key`."""
+
+    client_reference: str
+    idempotency_key: str
+    offer_id: str
+    expected_revision: str
+    expected_price: Decimal
+
+
+@dataclass(frozen=True)
+class ProviderBooking:
+    """A booking the provider accepted. `offer` is the provider's immutable snapshot of the
+    accepted terms; its `price` is the accepted total."""
+
+    id: str
+    client_reference: str
+    status: ProviderBookingStatus
+    offer: Offer
+    created_at: datetime
+    updated_at: datetime
+    failure_code: str | None
+    failure_message: str | None
+
+
 class ProviderError(Exception):
     """The provider gave no usable answer. `request_id` is the provider's diagnostic id,
     when it sent one."""
@@ -87,7 +123,13 @@ class ProviderError(Exception):
 
 
 class ProviderUnavailable(ProviderError):
-    pass
+    """The provider answered that it cannot serve the request now; nothing was created."""
+
+    def __init__(
+        self, message: str, request_id: str | None = None, retry_after: int | None = None
+    ) -> None:
+        super().__init__(message, request_id)
+        self.retry_after = retry_after
 
 
 class ProviderTimeout(ProviderError):
@@ -99,7 +141,42 @@ class ProviderBadRequest(ProviderError):
 
 
 class ProviderNotFound(ProviderError):
-    """The provider has no offer with the requested id."""
+    """The provider has no offer or booking with the requested id or reference."""
+
+
+class ProviderUnauthorized(ProviderError):
+    """The provider refused our credentials; nothing was processed."""
+
+
+class ProviderOutcomeUnknown(ProviderError):
+    """A booking request may or may not have been processed: no answer, or an answer that
+    proves nothing either way. Only reconciliation can tell what happened."""
+
+
+class ProviderOfferRejected(ProviderError):
+    """The provider refused to book because of the offer's current terms; nothing was
+    created. `code` is the provider's error code."""
+
+    def __init__(self, code: str, message: str, request_id: str | None = None) -> None:
+        super().__init__(message, request_id)
+        self.code = code
+
+
+class ProviderOfferChanged(ProviderOfferRejected):
+    """The price, revision, or validity of the quote changed since it was accepted."""
+
+
+class ProviderOfferUnavailable(ProviderOfferRejected):
+    """The offer can no longer be booked."""
+
+
+class ProviderBookingConflict(ProviderError):
+    """The idempotency key or client reference already belongs to a different request.
+    `code` is the provider's error code."""
+
+    def __init__(self, code: str, message: str, request_id: str | None = None) -> None:
+        super().__init__(message, request_id)
+        self.code = code
 
 
 class ProviderRateLimited(ProviderError):
@@ -118,4 +195,26 @@ class TravelProvider(Protocol):
     async def get_offer(self, offer_id: str) -> Offer:
         """The offer's current terms, which may be unavailable or changed since a search.
         Raises `ProviderNotFound` for an unknown id, another `ProviderError` otherwise."""
+        ...
+
+    async def create_booking(self, request: BookingRequest) -> ProviderBooking:
+        """Books the offer at the expected terms, or returns the original booking when the
+        same request was sent before with the same key. Never retries by itself.
+
+        Raises `ProviderOfferChanged` or `ProviderOfferUnavailable` for terms that no longer
+        hold, `ProviderBookingConflict` when the key or reference belongs to another request,
+        `ProviderRateLimited` or `ProviderUnavailable` (nothing created, retry later),
+        `ProviderBadRequest`, `ProviderNotFound`, `ProviderUnauthorized`, and
+        `ProviderOutcomeUnknown` when the request may have been processed."""
+        ...
+
+    async def get_booking(self, booking_id: str) -> ProviderBooking:
+        """The booking's current state. Raises `ProviderNotFound` for an unknown id,
+        `ProviderUnauthorized`, or another `ProviderError`."""
+        ...
+
+    async def get_booking_by_reference(self, client_reference: str) -> ProviderBooking:
+        """The booking accepted for this reference. Raises `ProviderNotFound` when none is
+        visible (an in-flight create may not be visible yet), `ProviderUnauthorized`, or
+        another `ProviderError`."""
         ...

@@ -41,6 +41,7 @@ function item(id: string, overrides: Partial<ItineraryItem> = {}): ItineraryItem
     offer: offer(id),
     price_basis: PriceBasis.Estimate,
     quoted_at: '2030-06-01T12:00:00Z',
+    bookings: [],
     ...overrides,
   }
 }

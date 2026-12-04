@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.auth.router import router as auth_router
+from app.bookings.router import router as bookings_router
 from app.core.clock import SystemClock
 from app.core.config import Settings
 from app.core.db import create_engine, create_sessionmaker
@@ -49,5 +50,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(trips_router)
     app.include_router(search_router)
     app.include_router(itinerary_router)
+    app.include_router(bookings_router)
     app.mount("/mcp", mcp_app)
     return app

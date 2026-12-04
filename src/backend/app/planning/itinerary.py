@@ -15,12 +15,25 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
+from app.bookings.constants import BookingStatus
 from app.provider.interface import Category
 
 
 class PriceBasis(StrEnum):
     ESTIMATE = "estimate"
     EXPIRED_ESTIMATE = "expired_estimate"
+    # The price of the current booking: accepted, then confirmed by the provider or not yet.
+    CONFIRMED = "confirmed"
+    PENDING = "pending"
+    UNKNOWN = "unknown"
+
+
+_BOOKED_BASIS = {
+    BookingStatus.CONFIRMED: PriceBasis.CONFIRMED,
+    BookingStatus.PENDING: PriceBasis.PENDING,
+    BookingStatus.SUBMITTING: PriceBasis.PENDING,
+    BookingStatus.UNKNOWN: PriceBasis.UNKNOWN,
+}
 
 
 class IssueCode(StrEnum):
@@ -62,7 +75,13 @@ class Issue:
     dates: tuple[date, ...] = ()
 
 
-def price_basis(item: PlannedItem, now: datetime) -> PriceBasis:
+def price_basis(
+    item: PlannedItem, now: datetime, current_booking: BookingStatus | None = None
+) -> PriceBasis:
+    """A failed or rejected booking left nothing at the provider, so the item falls back to
+    its quote."""
+    if current_booking is not None and current_booking in _BOOKED_BASIS:
+        return _BOOKED_BASIS[current_booking]
     return PriceBasis.EXPIRED_ESTIMATE if item.valid_until <= now else PriceBasis.ESTIMATE
 
 

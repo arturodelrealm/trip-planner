@@ -80,6 +80,7 @@ type = "forbidden"
 source_modules = ["app.core"]
 forbidden_modules = [
     "app.auth",
+    "app.bookings",
     "app.itinerary",
     "app.jobs",
     "app.mcp",
@@ -96,6 +97,7 @@ type = "forbidden"
 source_modules = [
     "app.all_models",
     "app.auth",
+    "app.bookings",
     "app.itinerary",
     "app.main",
     "app.mcp",
@@ -127,6 +129,12 @@ name = "itinerary queries do not import itinerary service"
 type = "forbidden"
 source_modules = ["app.itinerary.queries"]
 forbidden_modules = ["app.itinerary.service"]
+
+[[tool.importlinter.contracts]]
+name = "bookings queries do not import bookings service"
+type = "forbidden"
+source_modules = ["app.bookings.queries"]
+forbidden_modules = ["app.bookings.service"]
 
 # Calculations stay pure: no database session, web framework, or provider client.
 [[tool.importlinter.contracts]]

@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), and US-04 (build an itinerary) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The budget view, conflict explanations, bookings, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), and US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The budget view, conflict explanations, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -42,11 +42,11 @@ The `migrate` service applies migrations and seeds demo data before the API and 
 
 ### Background worker
 
-The `worker` service runs persisted jobs from the `jobs` table. It uses the API image with a different command (`python -m app.jobs.worker`), runs one job at a time, and polls once a second when idle. No production job kind exists yet (booking and document handlers arrive with their stories), so today it starts, polls, and stays idle. Guarantees and limits: [architecture §12](docs/architecture.md#12-jobs) and [§19](docs/architecture.md#19-known-limitations).
+The `worker` service runs persisted jobs from the `jobs` table. It uses the API image with a different command (`python -m app.jobs.worker`), runs one job at a time, and polls once a second when idle. It submits bookings to the provider and checks unresolved or pending ones (`submit_booking`, `check_booking`); without it, bookings stay `submitting`. Guarantees and limits: [architecture §12](docs/architecture.md#12-jobs) and [§19](docs/architecture.md#19-known-limitations).
 
 ```bash
 docker compose up -d worker            # also started by `make up`
-docker compose logs -f worker          # JSON lines: worker_started, job_started, job_succeeded, job_retry_scheduled, job_failed, job_lease_lost, worker_crashed
+docker compose logs -f worker          # JSON lines: worker_started, job_started, provider_call, booking_step_applied, job_succeeded, job_retry_scheduled, job_failed, job_lease_lost, worker_crashed
 docker compose stop worker             # SIGTERM: stops claiming, finishes the current job, logs worker_stopped
 ```
 
@@ -158,6 +158,42 @@ Below the items, the page shows the estimated total (the exact sum of the quoted
 - Also flagged: expired prices, options unavailable at their last quote, items outside the trip dates, and options quoted for a different number of travelers.
 
 To see the checks on the demo trip, add two activities on the same morning (overlap), add a stay for only some nights (nights without accommodation), or wait until a quote's "valid until" passes (mock quotes last 15 minutes) to see it marked as an expired estimate.
+
+### Booking an item
+
+Editors and the organizer see "Review & book" on each itinerary item without an active booking. The review asks the provider for the option's current terms and shows what changed since it was added ("Price changed from X to Y", a new revision, a new schedule, or "no longer available"). Nothing is booked until you click "Book at USD Y"; the server checks those exact terms again and refuses the request (409) if they changed meanwhile, showing the new ones. An unavailable option cannot be booked.
+
+The booking request is saved with its provider idempotency key before the provider is called, then the worker sends it. Each item shows its current booking and the next step, and the page refreshes every 3 seconds while a booking is in flight:
+
+| Status | Shown as | Next step |
+|---|---|---|
+| `submitting` | Sending to provider… | Wait |
+| `pending` | Pending at provider (next check …) | Wait; checked automatically |
+| `unknown` | Unresolved: checking with the provider, or "we could not confirm the outcome" | Wait, or "Check again" once automatic checks stopped or stalled |
+| `confirmed` | Booked | None; the item can no longer be removed |
+| `failed` | Booking failed: {provider message} | "Review & book" again (a new attempt) |
+| `rejected` | Not booked: the terms changed / the option is no longer available | "Review & book" again with the new terms |
+
+Earlier attempts stay listed under each item. Viewers see every status but no booking controls. An item with a booking in progress or confirmed cannot be removed (409 `ITEM_HAS_ACTIVE_BOOKING`); one whose bookings all failed or were rejected can, and its attempts remain in `GET /trips/{id}/bookings`.
+
+Try each scenario on the demo trip (San Pedro de Atacama and Valparaíso) with the mock controls, from the mock's Swagger UI (`http://localhost:4010/docs`, `/_control` section) or `curl`. Each control applies to the next booking only unless noted:
+
+| Scenario | What to do | What you see |
+|---|---|---|
+| Confirmed | Add an Atacama accommodation, review, book | `Sending…` then `Booked` |
+| Changed price at review | Add `Adobe Lodge San Pedro`, then review it | "Price changed from … to …"; the button shows the new price |
+| Terms changed after review | Review an item, then `POST /_control/offers/{offerId} {"price": "999.00"}`, then click Book | 409: "The terms changed…", and the review shows the new price |
+| Rejected by the provider | Book, and within a second `POST /_control/offers/{offerId} {"available": false}` (or stop the worker with `docker compose stop worker` first, change the offer, then start it) | `Not booked: the option is no longer available` |
+| Pending → confirmed | Book the Moon Valley tour, or arm `POST /_control/next-booking {"outcome": "pending_then_confirmed"}` | `Pending at provider` then `Booked` after about a minute (`make mock-clock MSG=5` skips the wait) |
+| Pending → failed | Book `Cerro Alegre Guesthouse` in Valparaíso, or arm `{"outcome": "pending_then_failed"}` | `Pending` then `Booking failed: …`, with "Review & book" again |
+| Declined immediately | Arm `POST /_control/next-booking {"outcome": "failed"}`, then book | `Booking failed: …` |
+| Lost response | Arm `POST /_control/next-booking {"lostResponse": true}`, then book | `Unresolved: checking…` once the client times out (`PROVIDER_READ_TIMEOUT_SECONDS`, 5 s), then `Booked`: the check finds the booking by reference, and the provider holds exactly one |
+| Provider down while booking | `POST /_control/failure {"mode": "unavailable"}`, then book; restore with `{"mode": "none"}` | Stays `Sending to provider…` and retries with the same key; `Booked` after you restore it. If the provider stays down through every retry (about 10 minutes with the defaults), it becomes `Unresolved` and waits for "Check again" |
+| Rate limited | `POST /_control/failure {"mode": "rate_limited"}` | As above, waiting at least the provider's `Retry-After` |
+| Checks run out → Check again | Arm a lost response, book, then `POST /_control/failure {"mode": "unavailable"}` before the check runs; with `BOOKING_MAX_CHECKS=2` in `.env` this takes seconds | `Unresolved: we could not confirm the outcome` and a "Check again" button; restore the provider, click it, and it resolves to `Booked` |
+| Partial outcomes | Book two items; arm `{"outcome": "failed"}` before the second | One `Booked`, one `Booking failed` with "Review & book" again |
+
+Booking timing is configurable: `BOOKING_MAX_CHECKS` (8 steps per chain), `BOOKING_POLL_BASE_SECONDS` (5) and `BOOKING_POLL_MAX_SECONDS` (300) set the backoff between automatic steps. The states, the reconciliation flow and their guarantees are in [architecture §10](docs/architecture.md#10-bookings-us-07-us-08).
 
 ## Tests and evaluations
 

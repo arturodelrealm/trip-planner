@@ -13,11 +13,19 @@ from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bookings.constants import BookingStatus
 from app.core.errors import ErrorCode
 from app.provider.factory import get_travel_provider
 from app.provider.interface import Category, SearchQuery
 from app.trips.constants import TripRole
-from tests.conftest import FrozenClock, SharedTrip, auth_headers, insert_item, trip_state
+from tests.conftest import (
+    FrozenClock,
+    SharedTrip,
+    auth_headers,
+    insert_booking,
+    insert_item,
+    trip_state,
+)
 from tests.fake_provider import FakeTravelProvider, make_offer
 
 
@@ -48,6 +56,7 @@ _QUERY = SearchQuery(
 )
 SAVED_OFFER = make_offer(_QUERY, offer_id="saved-offer")
 NEW_OFFER = make_offer(_QUERY, offer_id="new-offer")
+BOOKED_OFFER = make_offer(_QUERY, offer_id="booked-offer")
 
 
 TRIP_ROUTES = [
@@ -101,6 +110,44 @@ TRIP_ROUTES = [
         200,
         lambda ids: {"item_id": ids["item_id"], "params": {"expected_version": 1}},
     ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/items/{item_id}/booking-review",
+        TripRole.EDITOR,
+        200,
+        lambda ids: {"item_id": ids["item_id"]},
+    ),
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/bookings",
+        TripRole.EDITOR,
+        202,
+        lambda ids: {
+            "json": {
+                "intent_id": str(uuid.uuid4()),
+                "item_id": ids["item_id"],
+                "offer_id": SAVED_OFFER.id,
+                "revision": SAVED_OFFER.revision,
+                "price": str(SAVED_OFFER.price),
+            }
+        },
+    ),
+    TripRoute("GET", "/trips/{trip_id}/bookings", TripRole.VIEWER, 200, _no_request),
+    TripRoute(
+        "GET",
+        "/trips/{trip_id}/bookings/{booking_id}",
+        TripRole.VIEWER,
+        200,
+        lambda ids: {"booking_id": ids["booking_id"]},
+    ),
+    # The fixture booking is `unknown` with no check scheduled, so "check again" is allowed.
+    TripRoute(
+        "POST",
+        "/trips/{trip_id}/bookings/{booking_id}/check",
+        TripRole.EDITOR,
+        202,
+        lambda ids: {"booking_id": ids["booking_id"]},
+    ),
 ]
 
 
@@ -108,12 +155,21 @@ TRIP_ROUTES = [
 async def ids(
     app: FastAPI, db_session: AsyncSession, shared_trip: SharedTrip, clock: FrozenClock
 ) -> dict[str, str]:
-    """User ids of the shared trip, plus an item already in its itinerary. Routes that reach
-    the provider get a fake that knows both offers."""
+    """User ids of the shared trip, plus an item already in its itinerary and a booking of
+    another item. Routes that reach the provider get a fake that knows both offers."""
     fake = FakeTravelProvider(offers={offer.id: offer for offer in (SAVED_OFFER, NEW_OFFER)})
     app.dependency_overrides[get_travel_provider] = lambda: fake
     item_id = await insert_item(db_session, shared_trip.id, SAVED_OFFER, clock.now())
-    return shared_trip.user_ids | {"item_id": item_id}
+    booked_item_id = await insert_item(db_session, shared_trip.id, BOOKED_OFFER, clock.now())
+    booking_id = await insert_booking(
+        db_session,
+        shared_trip.id,
+        booked_item_id,
+        BOOKED_OFFER,
+        BookingStatus.UNKNOWN,
+        clock.now(),
+    )
+    return shared_trip.user_ids | {"item_id": item_id, "booking_id": booking_id}
 
 
 ROLE_OF = {"organizer": TripRole.ORGANIZER, "editor": TripRole.EDITOR, "viewer": TripRole.VIEWER}
@@ -131,6 +187,7 @@ async def _call(
         trip_id=trip_id,
         user_id=request.pop("user_id", ""),
         item_id=request.pop("item_id", ""),
+        booking_id=request.pop("booking_id", ""),
     )
     return await client.request(route.method, path, headers=headers, **request)
 

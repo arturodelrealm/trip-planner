@@ -29,6 +29,7 @@ class TripEvent(Base):
             values_callable=lambda kinds: [kind.value for kind in kinds],
         )
     )
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # Null for events the worker writes on no user's behalf.
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -19,6 +19,7 @@ from app.jobs.constants import JobStatus
 from app.jobs.models import Job
 from app.jobs.registry import build_registry
 from app.jobs.service import ClaimedJob, Registration
+from app.provider.factory import build_travel_provider
 
 logger = structlog.get_logger(__name__)
 
@@ -279,16 +280,23 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stop.set)
+    clock = SystemClock()
+    provider, close_provider = build_travel_provider(settings)
     logger.info("worker_started")
     try:
         await run_worker(
-            create_sessionmaker(engine), build_registry(settings), SystemClock(), options, stop=stop
+            create_sessionmaker(engine),
+            build_registry(settings, provider, clock),
+            clock,
+            options,
+            stop=stop,
         )
     except Exception:
         # Compose restarts the process; a job in flight is recovered when its lease expires.
         logger.exception("worker_crashed")
         raise
     finally:
+        await close_provider()
         await engine.dispose()
     logger.info("worker_stopped")
 
