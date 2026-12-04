@@ -16,7 +16,6 @@ permissions:
 
 env:
   COMPOSE_FILE: docker-compose.yml:.github/compose.ci.yml
-  CI_CACHE_DIR: ${{ github.workspace }}/../ci-cache
 
 jobs:
   python-static:
@@ -24,17 +23,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - &cache-dirs
+        name: Create cache directories
+        run: |
+          echo "CI_CACHE_DIR=$RUNNER_TEMP/ci-cache" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/ci-cache/uv" "$RUNNER_TEMP/ci-cache/node_modules"
       - &uv-cache
         name: Restore uv cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CI_CACHE_DIR }}/uv
           key: uv-${{ hashFiles('src/backend/uv.lock', 'src/provider_mock/uv.lock') }}
           restore-keys: uv-
-      - &cache-dirs
-        name: Create cache directories
-        run: mkdir -p "$CI_CACHE_DIR/uv" "$CI_CACHE_DIR/node_modules"
       - run: ./task.sh contract-unchanged
       - run: ./task.sh format-check
       - run: ./task.sh lint
@@ -51,9 +52,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - *uv-cache
+      - uses: actions/checkout@v7
       - *cache-dirs
+      - *uv-cache
       - run: ./task.sh test
       - run: ./task.sh eval
       - *down
@@ -63,9 +64,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - *uv-cache
+      - uses: actions/checkout@v7
       - *cache-dirs
+      - *uv-cache
       - run: ./task.sh test-mock
       - run: ./task.sh contract-test
       - *down
@@ -75,13 +76,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - *cache-dirs
       - name: Restore node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CI_CACHE_DIR }}/node_modules
           key: node-modules-${{ hashFiles('src/frontend/package-lock.json') }}
-      - *cache-dirs
       - run: ./task.sh lint-frontend
       - run: ./task.sh format-check-frontend
       - run: ./task.sh build-frontend
