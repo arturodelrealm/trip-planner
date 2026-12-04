@@ -577,3 +577,16 @@ main.narrow form {
   max-width: 36rem;
   padding: 1.5rem;
 }
+
+.conversation {
+  list-style: none;
+  padding: 0;
+}
+
+.turn {
+  margin: 0.5rem 0;
+}
+
+.answer {
+  white-space: pre-wrap;
+}

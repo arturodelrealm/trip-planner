@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
+import { AssistantPanel } from '../components/AssistantPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ItineraryPanel } from '../components/ItineraryPanel'
 import { MembersSection } from '../components/MembersSection'
@@ -120,9 +121,11 @@ export function TripPage() {
           </div>
         </dl>
       </header>
-      {/* The assistant goes in an <aside> after the tabs; the layout then gives it a column. */}
       <div className="trip-layout">
         <TripTabs tabs={tripTabs(data)} />
+        <aside>
+          <AssistantPanel trip={data} />
+        </aside>
       </div>
     </>
   )

@@ -1,0 +1,5 @@
+# The evaluations run in the assistant's environment and follow its rules.
+extend = "../src/assistant/pyproject.toml"
+
+[lint.isort]
+known-first-party = ["assistant", "harness"]

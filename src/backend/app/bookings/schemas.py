@@ -76,7 +76,9 @@ class BookingOut(BaseModel):
     """`offer` and `accepted_price` are the terms accepted when the booking was requested;
     they never change afterwards. `item_id` is null once the item was removed."""
 
-    model_config = ConfigDict(from_attributes=True)
+    # Read from the model's column names, published under the field names: MCP clients check
+    # tool output against this schema, so it must describe what is serialized.
+    model_config = ConfigDict(from_attributes=True, json_schema_mode_override="serialization")
 
     id: uuid.UUID
     trip_id: uuid.UUID

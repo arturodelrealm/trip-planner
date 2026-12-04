@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes), and US-09/US-10 (trip documents) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Conflict explanations and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes), and US-09/US-10 (trip documents) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The read-only assistant (US-11/US-12) runs as its own service over the MCP tools, with deterministic and model-backed evaluations.
 
 ## Documents
 
@@ -18,12 +18,12 @@ A shared trip planner with provider search, itinerary editing, costs, simulated 
 
 - Docker with Docker Compose v2
 - Optional: `make`; otherwise use `./task.sh` (Git Bash) or `.\tasks.ps1` (PowerShell)
-- Optional: an LLM API key for the assistant and model-backed evaluations
+- A free [Groq API key](https://console.groq.com/keys) to use the assistant locally (see [Assistant](#assistant)); everything else runs without it
 
 ## Quick start
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # then paste a Groq API key into LLM_API_KEY to use the assistant
 make up            # starts the stack
 make check         # all quality checks and tests
 ```
@@ -37,6 +37,7 @@ make check         # all quality checks and tests
 | Liveness / readiness | `/healthz` / `/readyz` |
 | PostgreSQL | `localhost:5442` |
 | Provider mock (contract under `/v1`, Swagger at `/docs`) | http://localhost:4010 |
+| Assistant service (the frontend forwards `/assistant/*` to it) | http://localhost:8021 |
 
 The `migrate` service applies migrations and seeds demo data before the API and the worker start. The frontend runs the Vite dev server and forwards `/api/*` to the API; change its host port with `FRONTEND_PORT`.
 
@@ -213,6 +214,20 @@ Under "Trip documents" an editor or organizer clicks **Generate document**. The 
 
 Files live in the `documents` volume shared by the API and the worker. `DOCUMENT_FORMAT` (only `html` today) selects the renderer and `DOCUMENT_STORAGE_DIR` the directory. Guarantees and limits are in [architecture §11](docs/architecture.md#11-documents-us-09-us-10).
 
+### Assistant
+
+The trip page has an assistant in its side panel. It answers questions about that trip and only reads: it looks at the trip and searches through the application's MCP tools with the signed-in user's token, and every price or option it cites comes from that turn's tool results. Adding an option it suggests is the participant's own action, through the itinerary.
+
+**Running it locally needs an LLM API key.** Groq's free tier is enough and asks for no card:
+
+1. Create a key at https://console.groq.com/keys.
+2. Paste it into `.env` as `LLM_API_KEY=...`. `.env.example` already sets `LLM_PROVIDER`, `LLM_BASE_URL` and `LLM_MODEL` for Groq (`openai/gpt-oss-120b`).
+3. Start or restart the stack (`make up`, or `docker compose up -d assistant` if it is already running).
+
+Without a key the rest of the application works and the panel says the assistant is not configured. Any OpenAI-compatible API can replace Groq by changing `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`. The free tier allows about 8,000 tokens a minute, so after several quick questions a turn can take a few seconds longer.
+
+Questions to try on the demo trip: "A place to stay in Valparaíso under 600 USD", "How much budget is left?", "Book the cheapest activity" (it points to the itinerary instead), "Write a poem about cats" (it declines as out of scope). Design and guarantees: [architecture §14](docs/architecture.md#14-read-only-mcp-layer-and-assistant-us-11-us-12); evaluations, their results and cost: [evals/README.md](evals/README.md).
+
 ## Tests and evaluations
 
 | Command | What it proves |
@@ -221,7 +236,7 @@ Files live in the `documents` volume shared by the API and the worker. `DOCUMENT
 | `make test-mock` | Mock behavior (idempotency, expiry, persistence) |
 | `make contract-test` | Mock responses conform to `openAPI.json` (Schemathesis) |
 | `make eval` | Deterministic search and assistant evaluations (no model, free) |
-| `make eval-llm` | Model-backed assistant evaluations (requires `LLM_API_KEY`; cost documented here once measured) |
+| `make eval-llm` | Model-backed assistant evaluations (requires `LLM_API_KEY`; setup, results and cost in [evals/README.md](evals/README.md)) |
 
 CI ([`.github/workflows/checks.yml`](.github/workflows/checks.yml)) runs everything `make check` runs (including `check-migrations` and `eval`) on every pull request and every push to `main`, through the same `./task.sh` runner. `make eval-llm` never runs in CI.
 

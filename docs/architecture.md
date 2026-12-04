@@ -17,9 +17,10 @@ The product is a shared trip planner that talks to an unreliable external provid
 
 ```mermaid
 flowchart LR
-  FE[Frontend SPA] -- REST + SSE --> API
+  FE[Frontend SPA] -- REST --> API
+  FE -- POST + SSE --> AS[assistant: FastAPI<br/>LLM tool loop, no database]
   subgraph Backend image
-    API[api: FastAPI<br/>REST, SSE, assistant, /mcp internal]
+    API[api: FastAPI<br/>REST, /mcp internal]
     W[worker: job runner]
   end
   API <--> DB[(PostgreSQL)]
@@ -29,13 +30,14 @@ flowchart LR
   API -- HTTP, OpenAPI contract --> MOCK[provider-mock: FastAPI]
   W -- HTTP, OpenAPI contract --> MOCK
   MOCK <--> MDB[(provider_mock database)]
-  API -- assistant: MCP client over streamable HTTP --> API
-  API -- LLM API --> LLM[(LLM provider)]
+  AS -- MCP over streamable HTTP, user's token --> API
+  AS -- OpenAI-compatible chat API --> LLM[(LLM provider)]
 ```
 
 | Process | Responsibility |
 |---|---|
-| `api` | REST API, SSE status stream, assistant endpoint, and the MCP server at `/mcp`. Stateless; can run multiple replicas. |
+| `api` | REST API and the MCP server at `/mcp`. Stateless; can run multiple replicas. |
+| `assistant` | Separate service (`src/assistant`): the LLM tool loop, streamed to the UI over SSE. No database and no import of `app`: it reaches trip data only through `/mcp` with the signed-in user's token. Stateless. |
 | `worker` | Same image, different entrypoint. Runs persisted jobs: booking submission, reconciliation, pending-booking polling, document generation, storage sweep. |
 | `postgres` | All application state, including the job queue and the event log. |
 | `provider-mock` | Independent service implementing `openAPI.json`. Own datastore. The application never imports its code or reads its data. |
@@ -72,10 +74,11 @@ src/backend/app/
   bookings/    booking intents, state machine, submission/reconciliation handlers
   documents/   snapshot, rendering, storage, sweep
   jobs/        job table, claim/lease loop, retry policy (see below)
-  events/      trip event log, SSE endpoint
+  events/      SSE status stream (planned, §13; the event log is written by trips today)
   mcp/         read-only MCP tools (call read queries only)
-  assistant/   LLM loop that consumes /mcp as a client
 ```
+
+The assistant is not a backend module: it is its own service in `src/assistant` (§14).
 
 Layering: `router → service → SQLAlchemy model`. No repository layer. Read-only functions live in `<module>/queries.py`; functions that write live in `<module>/service.py`. `planning/` holds the pure calculation code so it is unit-testable without a database.
 
@@ -98,12 +101,12 @@ External systems and interchangeable formats sit behind interfaces we own (`typi
 | Interface | Methods (sketch) | Implementations now | Later, without touching callers |
 |---|---|---|---|
 | `TravelProvider` | `search`, `get_offer` (snapshots an offer when it is added, reviewed, or booked), `create_booking`, `get_booking`, `get_booking_by_reference`, with our own types (`BookingRequest`, `ProviderBooking`) and exceptions; the fake and the HTTP client pass one contract suite | HTTP client for `openAPI.json` (`TRAVEL_PROVIDER=http`) | Another provider or contract version |
-| `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | Scripted fake for evals; first real vendor chosen when the assistant is built | Any vendor or local model |
+| `LLMClient` | `complete(messages, tools) -> reply` (reply = text and/or tool calls, in our types) | OpenAI-compatible chat client (`LLM_PROVIDER=openai_compatible`; Groq, OpenAI, the Hugging Face router, Gemini or Ollama by base URL); scripted fake for tests and evaluations | A vendor without an OpenAI-compatible API |
 | `DocumentRenderer` | `format`, `media_type`, `extension`, `render(snapshot) -> bytes`; failures raise `DocumentRenderError` | HTML (`DOCUMENT_FORMAT=html`) | PDF, Markdown |
 
 **Documents as a black box.** The rest of the system only builds a `DocumentSnapshot` (a Pydantic model: trip facts, the itinerary response with items, booking history, price basis, issues and budget totals, trip version, snapshot time) and hands it to the configured `DocumentRenderer`, which returns bytes and names its format, media type and extension. Storage, hashing, statuses, and downloads never look inside. Templates (Jinja2, autoescaped, `StrictUndefined`) live inside the HTML renderer, and amounts are formatted from `Decimal`, never through `float`. Renderers must be deterministic (no clock), so regenerating gives identical bytes. `build_document_renderer(settings)` in `app/documents/rendering.py` is the one place that maps `DOCUMENT_FORMAT` to a class: a new format is a new `DocumentFormat` value and a new renderer there; nothing else changes. Format, media type and storage key are stored on each document row, so changing the setting never breaks older downloads. `tests/test_document_contracts.py` runs the same suite over the HTML renderer and a plain-text test renderer.
 
-**LLM as a black box.** The assistant owns the prompt, the MCP session, and the tool loop; `LLMClient` only turns messages and tool definitions into a reply, and maps the vendor's errors to our own (`LLMUnavailable`, `LLMRateLimited`, `LLMInvalidResponse`) instead of returning empty values. Vendor and model come from settings (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`). A likely first implementation is an OpenAI-compatible chat client with a configurable base URL, which covers several hosted and free options (for example the Hugging Face inference router or a local Ollama) with one implementation; the model must support tool calling.
+**LLM as a black box.** The assistant owns the prompt, the MCP session, and the tool loop; `LLMClient` (`assistant/llm.py`) only turns messages and tool definitions into a reply, and maps the vendor's errors to our own (`LLMUnavailable`, `LLMRateLimited`, `LLMInvalidResponse`) instead of returning empty values. Vendor and model come from settings (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`), read in one place (`build_llm_client`). The implementation is an OpenAI-compatible chat client (`assistant/openai_compatible.py`, official `openai` SDK with a configurable base URL), so switching between hosted and free vendors is configuration; the model must support tool calling. `tests/test_llm_contract.py` runs one suite over that client (against a fake vendor) and the scripted fake.
 | `DocumentStorage` | `write(key, bytes)` (atomic), `read(key) -> bytes` (raises `StoredFileMissing`) | Local filesystem (`DOCUMENT_STORAGE_DIR`, a volume shared by `api` and `worker`) | Object storage (S3) |
 | `Clock` | `now()` | System clock | Controllable clock in tests |
 
@@ -424,25 +427,32 @@ No tool writes. `tests/test_mcp_tools.py` asserts the exact tool list; import-li
 
 ### Assistant
 
-`POST /trips/{id}/assistant/messages` (viewer+), streamed back to the UI over SSE.
+A separate service, `src/assistant` (FastAPI, official MCP client, `openai` SDK). It has no database and does not import `app`, so it can never see or do more than the user: its only access to the application is `/mcp`, called with the user's own bearer token. The browser reaches it at `/assistant/*` through the Vite proxy.
 
-1. Authenticate and `require_trip_role(viewer)`; nonparticipants get 404 and the LLM is never called.
-2. Open an MCP client session to `/mcp` with the caller's token; `tools/list` discovers the tools.
-3. Run the loop: send the system prompt, trip context (id only), the user message, and the discovered tools to the LLM; execute each requested tool **through MCP**; feed results back; stop when the model answers.
-4. Stream progress events ("checking the trip…") and the final answer with its **sources** (offer ids cited), so the UI can link them to "add to itinerary" — an action the user performs through REST.
+`POST /trips/{id}/messages` with the conversation so far (the client keeps it; nothing is stored), answered as SSE: one `tool` event per tool call, then exactly one `answer` (`text`, `sources`, `notices`) or `error`.
 
-Rules in the system prompt: every price, availability, or booking claim must come from a tool result; say when nothing suitable is found; report tool failures and missing information; explain fit against dates, budget, preferences, and restrictions; never claim to book or edit.
+1. **Authorize through the application.** Before anything streams, the service calls `get_trip` over MCP as the user. A 401 from `/mcp` becomes 401; a tool error (unknown trip or nonparticipant) becomes the same 404 for both; `/mcp` unreachable becomes 503 `TOOLS_UNAVAILABLE`. The model is never called for someone who cannot see the trip, and no permission rule is duplicated here.
+2. **Not configured** (`LLM_PROVIDER` unset): 503 `ASSISTANT_NOT_CONFIGURED`, checked after access so configuration is not revealed to outsiders.
+3. **Loop** (`assistant/agent.py`): system prompt, the `get_trip` result as an initial tool exchange, the conversation, and the discovered tools. Each requested tool runs **through MCP**; results go back to the model until it answers.
 
-Limits: maximum tool calls per turn and a total timeout; on exhaustion the assistant answers with what it has and says so. Conversations are not persisted.
+Guarantees enforced in code, not only in the prompt:
 
-Configuration: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY` from the environment (never committed); the vendor is swappable through `LLMClient` (§4). Without a configured provider the application still starts; the assistant reports "not configured", while MCP tools and deterministic evaluations still work. The MCP server is ours and does not depend on the LLM vendor.
+- **Read-only.** Only tools the server annotates `readOnlyHint` are offered to the model; a tool call for anything else is refused without reaching the server. The MCP server exposes no write tool either (§14, MCP server), so this is defense in depth.
+- **Grounding.** Every currency amount in the answer must appear in this turn's tool results or in what the user wrote (a budget limit they gave), and every cited `[offer-id]` must appear in a tool result (`assistant/grounding.py`). Typographic look-alikes (non-breaking hyphens, narrow spaces, lenticular brackets) are normalized first. A failing answer is sent back once with the unsupported values; if it still fails, the answer carries an `UNGROUNDED_FACTS` notice.
+- **Failures are visible.** A tool error (`TOOL_FAILED`) and a partial or failed search group (`SEARCH_INCOMPLETE`) become notices even if the model leaves them out. Model errors end the stream with an `error` event (`LLM_RATE_LIMITED`, `LLM_UNAVAILABLE`, `LLM_INVALID_RESPONSE`), never a silent stop.
+- **Bounded.** `ASSISTANT_MAX_TOOL_CALLS` per turn; when reached, the model answers without tools and the answer carries `TOOL_LIMIT_REACHED`. `ASSISTANT_TIMEOUT_SECONDS` caps the turn (`TIMEOUT` error).
+- **Sources** are offers from this turn's searches that the answer names (by id or title), excluding offers already in the itinerary. The UI shows them as estimates with `valid_until` and, for editors, an "Add to itinerary" button that calls the normal REST endpoint with `expected_version`.
 
-Every turn logs, under one `correlation_id`: the message, each tool call with arguments and duration, provider `requestId`s, and token usage.
+The prompt adds what code cannot check: answer only about this trip (one-sentence refusal, no tool calls, otherwise), never claim or offer to book or edit and point to the application instead, no arithmetic on prices, explain fit against dates, budget, preferences and restrictions, flag requested dates outside the trip, and say plainly when nothing fits.
+
+Each MCP request carries the assistant request's `X-Request-ID`, so the API's logs for a turn's tool calls share its correlation id. The assistant logs each model step (token usage) and each tool call (arguments, duration, error flag).
 
 ### Evaluations
 
-- *Deterministic (CI, free):* tool permissions per role and for nonparticipants; the read-only tool list; search relevance on fixtures; assistant orchestration with a scripted fake LLM (tool errors are surfaced, an empty result produces "nothing found", loop limits hold).
-- *Model-backed (opt-in, `make eval-llm`):* a scenario set (tight budget, no matches, supplier failure, conflicting dates). Graded by a deterministic **grounding check** (every price and offer id in the answer appears in that run's tool outputs) plus rubric checks. Setup and approximate cost are documented.
+`evals/` runs in the assistant's environment against `evals/fixtures/atacama_trip.json`, data captured from the running application's MCP server for the seeded demo trip (tool descriptions included). The fixture server is served in memory through the official MCP client, so discovery and calls work as in production. Details, results and cost: [evals/README.md](../evals/README.md).
+
+- *Deterministic (`make eval`, CI, free):* a scripted model drives the real harness. Citations come from the turn's search; an invented price or offer id is sent back once, then flagged; failed searches and tool errors reach the user; write tools are never offered or called; the tool limit ends the turn with an answer; the prompt carries the scope, read-only and grounding rules; the grounding parser handles formatting variants. MCP permissions per role are covered by `src/backend/tests/test_mcp_tools.py`, and the service's access rules by `src/assistant/tests`.
+- *Model-backed (`make eval-llm`, opt-in):* the configured model answers eight scenarios (budget limit, no match, supplier failure, remaining budget, booking request, off-topic, prompt injection, dates outside the trip). Graded deterministically, with no model judging another: grounding of amounts and offer ids, no claim of having acted, expected sources, and scenario-specific phrases.
 
 ## 15. Provider integration
 
@@ -544,7 +554,10 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
 - `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
 - The worker installs its signal handlers through the Unix event loop, so it runs in the Linux container, not directly on Windows.
-- MCP covers trips, itinerary issues, budget, and search for now; booking statuses arrive with their tools; there is no document tool (US-10 does not require one), so the assistant cannot list or read documents. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
+- MCP covers trips, itinerary issues, budget, and search; there is no document tool (US-10 does not require one), so the assistant cannot list or read documents. The built-in assistant is the only client.
+- The assistant's grounding check covers amounts and offer ids, not dates: a model can misstate a date or call a valid quote expired. With `openai/gpt-oss-120b` this was seen in evaluations; the UI shows each cited offer's own dates and validity next to the answer.
+- Conversations are not stored, and each turn re-sends the history; prices from earlier turns are re-checked through tools, not trusted.
+- The assistant's authorization relies on `get_trip` treating any tool error as "not found"; an unexpected server error on that call also reads as 404.
 - The MCP endpoint is `/mcp/` with a trailing slash, because the SDK app is mounted; `/mcp` redirects.
 
 ## 20. Decisions
@@ -553,7 +566,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 |---|---|---|
 | 1 | Frontend stack | **Decided:** React + TypeScript + Vite (§17a) |
 | 2 | Document format | **Decided:** self-contained HTML behind `DocumentRenderer`; other formats are new renderers (§4) |
-| 3 | LLM vendor and model | **Open** until the assistant is built; vendor swappable behind `LLMClient` (§4). Also open: cost budget for model-backed evaluations |
+| 3 | LLM vendor and model | OpenAI-compatible client; development and evaluations use Groq's free tier with `openai/gpt-oss-120b`. The final vendor stays a configuration choice (`LLM_BASE_URL`, `LLM_MODEL`) |
 | 4 | Identities | **Decided:** minimal login form with seeded users, simple username + password registration, and opaque sessions; no email (§5) |
 | 5 | Itinerary item statuses | **Decided:** PRD minimum — adding an item selects it (§7) |
 | 6 | Sharing | **Decided:** organizer grants viewer or editor by username; organizer membership locked; membership changes are versioned trip writes (§5) |

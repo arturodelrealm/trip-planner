@@ -25,6 +25,7 @@ Claude rules in [`.claude/rules/`](.claude/rules/) supplement this file. APGE sk
 | Provider client | `httpx.AsyncClient`, models generated from `openAPI.json` |
 | Provider mock | Separate FastAPI service, own PostgreSQL database and role, YAML fixtures |
 | MCP | Official Python MCP SDK, streamable HTTP, read-only tools |
+| Assistant | Separate FastAPI service, no database; official MCP client to `/mcp` with the user's token; `openai` SDK against any OpenAI-compatible API; answers over SSE |
 | Frontend | React + TypeScript + Vite, TanStack Query (server state), React Router, `@microsoft/fetch-event-source` (SSE with auth header), Vitest + Testing Library, ESLint + Prettier |
 | Quality | Ruff (lint + format), mypy, import-linter, pytest, Schemathesis |
 | Dependencies | uv (`pyproject.toml` + `uv.lock` per Python project) |
@@ -41,6 +42,7 @@ Do not replace these without a concrete technical problem.
 ├── src/
 │   ├── backend/          # FastAPI app (package `app`), Alembic, tests
 │   ├── provider_mock/    # independent mock service (package `provider_mock`), tests
+│   ├── assistant/        # read-only assistant service (package `assistant`): LLM loop over /mcp
 │   └── frontend/         # SPA
 ├── evals/                # assistant and search evaluations (deterministic + model-backed)
 ├── docs/                 # architecture, contract notes, workflow, AI usage
@@ -96,7 +98,7 @@ Anything that talks to an external system, or that has more than one plausible f
 | Extension point | Interface (owned by) | Implementations |
 |---|---|---|
 | Travel provider | `TravelProvider` (`app.provider`) | HTTP client for `openAPI.json`; fakes in unit tests |
-| LLM | `LLMClient` (`app.assistant`) | Scripted fake for deterministic evals; real vendor chosen later, selected by `LLM_PROVIDER` |
+| LLM | `LLMClient` (`assistant.llm`) | OpenAI-compatible chat client (vendor by `LLM_BASE_URL`); scripted fake for tests and evals; selected by `LLM_PROVIDER` |
 | Document format | `DocumentRenderer` (`app.documents`) | HTML; other formats are new renderers selected by `DOCUMENT_FORMAT` |
 | Document storage | `DocumentStorage` (`app.documents`) | Local filesystem; object storage can be added |
 | Clock | `Clock` (`app.core`) | System clock; controllable clock in tests |

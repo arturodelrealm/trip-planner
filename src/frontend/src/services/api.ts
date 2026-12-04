@@ -98,6 +98,11 @@ export async function apiDownload(path: string): Promise<Blob> {
   return (await send(path, {})).blob()
 }
 
+/** The session header, for services that cannot use `apiFetch` (streams). */
+export function authHeaders(): Record<string, string> {
+  return authToken ? { Authorization: `Bearer ${authToken}` } : {}
+}
+
 async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body !== undefined) headers.set('Content-Type', 'application/json')
@@ -105,7 +110,11 @@ async function send(path: string, init: RequestInit): Promise<Response> {
 
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
   if (response.ok) return response
+  throw await errorFrom(response)
+}
 
+/** The ApiError for a failed response; a 401 also ends the session. */
+export async function errorFrom(response: Response): Promise<ApiError> {
   const body = (await response.json().catch(() => ({}))) as ErrorBody
   const error = new ApiError(
     response.status,
@@ -116,5 +125,5 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   )
   // A failed sign-in is also a 401, but there is no session to end.
   if (response.status === 401 && authToken) onUnauthorized()
-  throw error
+  return error
 }
