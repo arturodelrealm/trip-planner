@@ -14,6 +14,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -184,8 +186,17 @@ async def db_session(app: FastAPI) -> AsyncIterator[AsyncSession]:
         yield session
 
 
+# Minimal-cost Argon2id for fixture users: production cost would add about 0.1 s per hash
+# and per login to every test. Logins still go through the real endpoint and verifier,
+# which read the cost from the stored hash; test_seed covers the seed at production cost.
+_fixture_password_hasher = PasswordHash(
+    (Argon2Hasher(time_cost=1, memory_cost=1024, parallelism=1),)
+)
+
+
 @pytest.fixture
-async def demo_users(db_session: AsyncSession) -> None:
+async def demo_users(db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.seed.hash_password", _fixture_password_hasher.hash)
     await seed_users(db_session)
 
 

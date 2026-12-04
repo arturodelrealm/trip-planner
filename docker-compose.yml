@@ -141,7 +141,10 @@ services:
   # Runs lint, typecheck, tests, migrations, and evaluations (scripts/in-container.sh).
   python-tools:
     profiles: ["tools"]
-    image: python:3.12-slim
+    build:
+      context: ./scripts
+      dockerfile: python-tools.Dockerfile
+    image: travel-python-tools:local
     working_dir: /workspace
     depends_on:
       db:
@@ -151,7 +154,9 @@ services:
       - uv_cache:/cache/uv
       - python_venvs:/venvs
     environment:
-      PYTHONDONTWRITEBYTECODE: "1"
+      # Bytecode goes to the venvs volume instead of being recompiled by every process
+      # (slow on a bind-mounted checkout) or written as __pycache__ into the checkout.
+      PYTHONPYCACHEPREFIX: /venvs/.pycache
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PIP_ROOT_USER_ACTION: ignore
       UV_CACHE_DIR: /cache/uv
@@ -164,6 +169,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # Optional arguments for the backend `test` task, e.g. "tests/test_auth.py -k logout".
+      PYTEST_ARGS: ${PYTEST_ARGS:-}
 
   node-tools:
     profiles: ["tools"]
