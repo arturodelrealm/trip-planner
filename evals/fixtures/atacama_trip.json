@@ -1,0 +1,649 @@
+{
+ "tool_descriptions": {
+  "list_trips": "Trips you are a member of, with your role on each. Budgets are in USD.",
+  "get_trip": "A trip with its itinerary in schedule order. Prices are USD totals for the whole\nparty and option. `offer.price` is the last quote, an estimate. Each item's `price`\nis what it counts: the accepted booking price when `price_basis` is confirmed,\npending or unknown, otherwise the quote. `budget` has exact subtotals per basis,\nthe projected total and the budget remaining.",
+  "get_itinerary_issues": "Problems in the trip's itinerary right now: expired quotes, unavailable offers,\noverlapping schedules, and a projected total over the budget. An empty list means\nnone were found.",
+  "get_budget": "The trip's costs against its budget, in USD. Each line's `price` is what the item\ncounts: the accepted booking price when `price_basis` is confirmed, pending or\nunknown, otherwise `quoted_price`, the last quote, which is an estimate and not\nguaranteed. Prices are totals for the whole party and option. Subtotals and totals\nare exact; `budget_remaining` is negative when over budget; `projected_per_traveler`\nis rounded for display only.",
+  "search_offers": "Searches provider options for a trip, one result group per destination.\nOmitted destination, dates, and travelers default to the trip's; transport needs an\norigin. Offers are estimates, not bookings: `price` is the total for the whole party\nin USD and holds until `valid_until`. A group's `status` is `complete`, `partial`\n(some suppliers did not answer; see `warnings`), `empty`, or `failed` (see\n`error_message`); `searched_at` and `cached` tell how fresh it is."
+ },
+ "list_trips": {
+  "result": [
+   {
+    "id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+    "name": "Atacama and Valparaíso team trip",
+    "destinations": [
+     "San Pedro de Atacama",
+     "Valparaíso"
+    ],
+    "starts_on": "2031-01-10",
+    "ends_on": "2031-01-14",
+    "travelers": 3,
+    "budget_amount": "3500.00",
+    "currency": "USD",
+    "version": 31,
+    "role": "organizer",
+    "created_at": "2030-12-20T10:00:00Z"
+   }
+  ]
+ },
+ "get_trip": {
+  "trip": {
+   "id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+   "name": "Atacama and Valparaíso team trip",
+   "destinations": [
+    "San Pedro de Atacama",
+    "Valparaíso"
+   ],
+   "starts_on": "2031-01-10",
+   "ends_on": "2031-01-14",
+   "travelers": 3,
+   "budget_amount": "3500.00",
+   "currency": "USD",
+   "version": 31,
+   "role": "organizer",
+   "created_at": "2030-12-20T10:00:00Z"
+  },
+  "itinerary": {
+   "trip_version": 31,
+   "items": [
+    {
+     "id": "87428a13-c247-483f-b1d6-d5f9ea1c45c4",
+     "offer": {
+      "id": "altura-tatio-geysers-40492e6c3f",
+      "provider_id": "altura-expeditions",
+      "category": "activity",
+      "title": "El Tatio geysers at sunrise",
+      "description": "Pre-dawn departure to the geyser field, with breakfast and hot springs.",
+      "destination": "San Pedro de Atacama",
+      "origin": null,
+      "starts_at": "2031-01-10T04:30:00-03:00",
+      "ends_at": "2031-01-10T11:30:00-03:00",
+      "travelers": 3,
+      "price": "165.00",
+      "currency": "USD",
+      "revision": "c75f627a3654bdea",
+      "available": true,
+      "valid_until": "2030-12-31T12:00:00Z",
+      "restrictions": [
+       "Altitude 4",
+       "300 m",
+       "Not suitable for children under 6",
+       "Very cold at dawn"
+      ]
+     },
+     "price_basis": "confirmed",
+     "price": "165.00",
+     "quoted_at": "2030-12-20T10:00:00Z",
+     "bookings": [
+      {
+       "id": "9ec4f992-3890-45de-8fa9-7cb321a006ad",
+       "trip_id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+       "item_id": "87428a13-c247-483f-b1d6-d5f9ea1c45c4",
+       "intent_id": "c53ae4dc-3bb1-4b0c-826f-ce198d9cb583",
+       "offer_id": "altura-tatio-geysers-40492e6c3f",
+       "status": "confirmed",
+       "accepted_price": "165.00",
+       "currency": "USD",
+       "accepted_revision": "c75f627a3654bdea",
+       "offer": {
+        "id": "altura-tatio-geysers-40492e6c3f",
+        "provider_id": "altura-expeditions",
+        "category": "activity",
+        "title": "El Tatio geysers at sunrise",
+        "description": "Pre-dawn departure to the geyser field, with breakfast and hot springs.",
+        "destination": "San Pedro de Atacama",
+        "origin": null,
+        "starts_at": "2031-01-10T04:30:00-03:00",
+        "ends_at": "2031-01-10T11:30:00-03:00",
+        "travelers": 3,
+        "price": "165.00",
+        "currency": "USD",
+        "revision": "c75f627a3654bdea",
+        "available": true,
+        "valid_until": "2030-12-31T12:00:00Z",
+        "restrictions": [
+         "Altitude 4",
+         "300 m",
+         "Not suitable for children under 6",
+         "Very cold at dawn"
+        ]
+       },
+       "provider_booking_id": "bk-6066c21fbb3f4361ab1a",
+       "failure_code": null,
+       "failure_message": null,
+       "next_check_at": null,
+       "created_at": "2030-12-20T10:00:00Z",
+       "updated_at": "2030-12-20T10:00:00Z"
+      }
+     ]
+    },
+    {
+     "id": "abf9f825-5c96-46b7-96e6-581c003cbc11",
+     "offer": {
+      "id": "altiplano-atacama-adobe-e9307a615f",
+      "provider_id": "altiplano-lodges",
+      "category": "accommodation",
+      "title": "Adobe Lodge San Pedro",
+      "description": "Adobe rooms with breakfast, ten minutes' walk from the village center.",
+      "destination": "San Pedro de Atacama",
+      "origin": null,
+      "starts_at": "2031-01-10T15:00:00-03:00",
+      "ends_at": "2031-01-14T11:00:00-03:00",
+      "travelers": 3,
+      "price": "1123.20",
+      "currency": "USD",
+      "revision": "630a4e91ea56ab7c",
+      "available": true,
+      "valid_until": "2030-12-31T12:00:00Z",
+      "restrictions": [
+       "Breakfast included",
+       "Free cancellation not available"
+      ]
+     },
+     "price_basis": "confirmed",
+     "price": "1123.20",
+     "quoted_at": "2030-12-20T10:00:00Z",
+     "bookings": [
+      {
+       "id": "39a1b119-fb81-40ee-89d4-4e886c3c12d6",
+       "trip_id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+       "item_id": "abf9f825-5c96-46b7-96e6-581c003cbc11",
+       "intent_id": "3c264e49-be50-4fc4-9965-4ce4f398b6da",
+       "offer_id": "altiplano-atacama-adobe-e9307a615f",
+       "status": "confirmed",
+       "accepted_price": "1123.20",
+       "currency": "USD",
+       "accepted_revision": "630a4e91ea56ab7c",
+       "offer": {
+        "id": "altiplano-atacama-adobe-e9307a615f",
+        "provider_id": "altiplano-lodges",
+        "category": "accommodation",
+        "title": "Adobe Lodge San Pedro",
+        "description": "Adobe rooms with breakfast, ten minutes' walk from the village center.",
+        "destination": "San Pedro de Atacama",
+        "origin": null,
+        "starts_at": "2031-01-10T15:00:00-03:00",
+        "ends_at": "2031-01-14T11:00:00-03:00",
+        "travelers": 3,
+        "price": "1123.20",
+        "currency": "USD",
+        "revision": "630a4e91ea56ab7c",
+        "available": true,
+        "valid_until": "2030-12-31T12:00:00Z",
+        "restrictions": [
+         "Breakfast included",
+         "Free cancellation not available"
+        ]
+       },
+       "provider_booking_id": "bk-c192d850bfbd42ad8b3d",
+       "failure_code": null,
+       "failure_message": null,
+       "next_check_at": null,
+       "created_at": "2030-12-20T10:00:00Z",
+       "updated_at": "2030-12-20T10:00:00Z"
+      }
+     ]
+    }
+   ],
+   "issues": [
+    {
+     "code": "EXPIRED_QUOTE",
+     "message": "The price of \"El Tatio geysers at sunrise\" expired; it may have changed.",
+     "item_ids": [
+      "87428a13-c247-483f-b1d6-d5f9ea1c45c4"
+     ],
+     "dates": []
+    },
+    {
+     "code": "EXPIRED_QUOTE",
+     "message": "The price of \"Adobe Lodge San Pedro\" expired; it may have changed.",
+     "item_ids": [
+      "abf9f825-5c96-46b7-96e6-581c003cbc11"
+     ],
+     "dates": []
+    }
+   ],
+   "budget": {
+    "budget_amount": "3500.00",
+    "confirmed": "1288.20",
+    "pending": "0.00",
+    "unknown": "0.00",
+    "estimate": "0.00",
+    "expired_estimate": "0.00",
+    "outstanding_estimates": "0.00",
+    "projected_total": "1288.20",
+    "budget_remaining": "2211.80",
+    "projected_per_traveler": "429.40",
+    "currency": "USD"
+   }
+  }
+ },
+ "get_budget": {
+  "lines": [
+   {
+    "item_id": "87428a13-c247-483f-b1d6-d5f9ea1c45c4",
+    "title": "El Tatio geysers at sunrise",
+    "category": "activity",
+    "price_basis": "confirmed",
+    "price": "165.00",
+    "quoted_price": "165.00",
+    "valid_until": "2030-12-31T12:00:00Z"
+   },
+   {
+    "item_id": "abf9f825-5c96-46b7-96e6-581c003cbc11",
+    "title": "Adobe Lodge San Pedro",
+    "category": "accommodation",
+    "price_basis": "confirmed",
+    "price": "1123.20",
+    "quoted_price": "1123.20",
+    "valid_until": "2030-12-31T12:00:00Z"
+   }
+  ],
+  "budget": {
+   "budget_amount": "3500.00",
+   "confirmed": "1288.20",
+   "pending": "0.00",
+   "unknown": "0.00",
+   "estimate": "0.00",
+   "expired_estimate": "0.00",
+   "outstanding_estimates": "0.00",
+   "projected_total": "1288.20",
+   "budget_remaining": "2211.80",
+   "projected_per_traveler": "429.40",
+   "currency": "USD"
+  }
+ },
+ "get_itinerary_issues": {
+  "result": [
+   {
+    "code": "EXPIRED_QUOTE",
+    "message": "The price of \"El Tatio geysers at sunrise\" expired; it may have changed.",
+    "item_ids": [
+     "87428a13-c247-483f-b1d6-d5f9ea1c45c4"
+    ],
+    "dates": []
+   },
+   {
+    "code": "EXPIRED_QUOTE",
+    "message": "The price of \"Adobe Lodge San Pedro\" expired; it may have changed.",
+    "item_ids": [
+     "abf9f825-5c96-46b7-96e6-581c003cbc11"
+    ],
+    "dates": []
+   }
+  ]
+ },
+ "search_offers": {
+  "accommodation": {
+   "trip_id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+   "category": "accommodation",
+   "origin": null,
+   "starts_on": "2031-01-10",
+   "ends_on": "2031-01-14",
+   "travelers": 3,
+   "results": [
+    {
+     "destination": "San Pedro de Atacama",
+     "status": "complete",
+     "searched_at": "2030-12-30T23:45:00Z",
+     "cached": false,
+     "offers": [
+      {
+       "id": "altiplano-atacama-adobe-e9307a615f",
+       "provider_id": "altiplano-lodges",
+       "category": "accommodation",
+       "title": "Adobe Lodge San Pedro",
+       "description": "Adobe rooms with breakfast, ten minutes' walk from the village center.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "1123.20",
+       "currency": "USD",
+       "revision": "61766a341c13713c",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Breakfast included",
+        "Free cancellation not available"
+       ]
+      },
+      {
+       "id": "altiplano-atacama-suites-41bb0c472a",
+       "provider_id": "altiplano-lodges",
+       "category": "accommodation",
+       "title": "Licancabur Desert Suites",
+       "description": "All-inclusive suites with pool, spa, and daily guided excursions.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "2280.00",
+       "currency": "USD",
+       "revision": "f9c644cc6783d063",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "All meals and excursions included",
+        "Non-refundable"
+       ]
+      },
+      {
+       "id": "altiplano-atacama-hostel-5c861ff4be",
+       "provider_id": "altiplano-lodges",
+       "category": "accommodation",
+       "title": "Altiplano Backpackers Hostel",
+       "description": "Private rooms around a shared courtyard and kitchen, in the village center.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "420.00",
+       "currency": "USD",
+       "revision": "265837ed8faae963",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Shared bathroom",
+        "Cash or debit only at the property"
+       ]
+      }
+     ],
+     "warnings": [],
+     "retry_after": null,
+     "error_message": null,
+     "provider_request_id": null
+    },
+    {
+     "destination": "Valparaíso",
+     "status": "complete",
+     "searched_at": "2030-12-30T23:45:00Z",
+     "cached": false,
+     "offers": [
+      {
+       "id": "cordillera-valpo-hostel-2453935ca2",
+       "provider_id": "cordillera-stays",
+       "category": "accommodation",
+       "title": "Valparaíso Harbor Hostel",
+       "description": "Colorful hostel near Plaza Sotomayor and the harbor.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "340.00",
+       "currency": "USD",
+       "revision": "25eef586fffa0664",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Shared bathroom"
+       ]
+      },
+      {
+       "id": "cordillera-valpo-cerro-11502f8dd5",
+       "provider_id": "cordillera-stays",
+       "category": "accommodation",
+       "title": "Cerro Alegre Guesthouse",
+       "description": "Restored house with harbor views on Cerro Alegre.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "540.00",
+       "currency": "USD",
+       "revision": "2954e3c63cb3f19b",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "No elevator"
+       ]
+      },
+      {
+       "id": "cordillera-valpo-concepcion-dd099cc508",
+       "provider_id": "cordillera-stays",
+       "category": "accommodation",
+       "title": "Cerro Concepción Boutique Hotel",
+       "description": "Boutique hotel with a terrace restaurant overlooking the bay.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-14T11:00:00-03:00",
+       "travelers": 3,
+       "price": "880.00",
+       "currency": "USD",
+       "revision": "8144064e6370d098",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Breakfast included",
+        "No children under 12"
+       ]
+      }
+     ],
+     "warnings": [],
+     "retry_after": null,
+     "error_message": null,
+     "provider_request_id": null
+    }
+   ]
+  },
+  "activity": {
+   "trip_id": "019bf480-f5de-4d93-a804-7f9e221bd700",
+   "category": "activity",
+   "origin": null,
+   "starts_on": "2031-01-10",
+   "ends_on": "2031-01-14",
+   "travelers": 3,
+   "results": [
+    {
+     "destination": "San Pedro de Atacama",
+     "status": "complete",
+     "searched_at": "2030-12-30T23:45:00Z",
+     "cached": false,
+     "offers": [
+      {
+       "id": "altura-tatio-geysers-40492e6c3f",
+       "provider_id": "altura-expeditions",
+       "category": "activity",
+       "title": "El Tatio geysers at sunrise",
+       "description": "Pre-dawn departure to the geyser field, with breakfast and hot springs.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T04:30:00-03:00",
+       "ends_at": "2031-01-10T11:30:00-03:00",
+       "travelers": 3,
+       "price": "165.00",
+       "currency": "USD",
+       "revision": "1a64347605d8c64a",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Altitude 4",
+        "300 m",
+        "Not suitable for children under 6",
+        "Very cold at dawn"
+       ]
+      },
+      {
+       "id": "desierto-sandboarding-eec3f09b9b",
+       "provider_id": "desierto-tours",
+       "category": "activity",
+       "title": "Sandboarding in Death Valley",
+       "description": "Morning sandboarding session on the dunes with boards and instruction.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T09:00:00-03:00",
+       "ends_at": "2031-01-10T12:00:00-03:00",
+       "travelers": 3,
+       "price": "105.00",
+       "currency": "USD",
+       "revision": "beb471c4cbfc3cf8",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Minimum age 10"
+       ]
+      },
+      {
+       "id": "altura-cejar-lagoon-b764ebb13e",
+       "provider_id": "altura-expeditions",
+       "category": "activity",
+       "title": "Cejar salt lagoon float",
+       "description": "Float in the salt lagoon, then sunset at the Tebinquiche lagoons.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T14:00:00-03:00",
+       "ends_at": "2031-01-10T19:00:00-03:00",
+       "travelers": 3,
+       "price": "120.00",
+       "currency": "USD",
+       "revision": "e36d48fbc62a0679",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Bring a towel and drinking water"
+       ]
+      },
+      {
+       "id": "desierto-moon-valley-737f33ec96",
+       "provider_id": "desierto-tours",
+       "category": "activity",
+       "title": "Moon Valley sunset tour",
+       "description": "Afternoon tour of Valle de la Luna ending at a sunset viewpoint.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T15:30:00-03:00",
+       "ends_at": "2031-01-10T19:30:00-03:00",
+       "travelers": 3,
+       "price": "90.00",
+       "currency": "USD",
+       "revision": "f6b84cc5cc6c0996",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": []
+      },
+      {
+       "id": "desierto-stargazing-cbfc26e931",
+       "provider_id": "desierto-tours",
+       "category": "activity",
+       "title": "Stargazing with telescopes",
+       "description": "Night tour with an astronomer; depends on weather and moon phase.",
+       "destination": "San Pedro de Atacama",
+       "origin": null,
+       "starts_at": "2031-01-10T21:30:00-03:00",
+       "ends_at": "2031-01-11T00:30:00-03:00",
+       "travelers": 3,
+       "price": "135.00",
+       "currency": "USD",
+       "revision": "75ad9eeca1f79f48",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Cancelled on cloudy nights"
+       ]
+      }
+     ],
+     "warnings": [],
+     "retry_after": null,
+     "error_message": null,
+     "provider_request_id": null
+    },
+    {
+     "destination": "Valparaíso",
+     "status": "complete",
+     "searched_at": "2030-12-30T23:45:00Z",
+     "cached": false,
+     "offers": [
+      {
+       "id": "puerto-casablanca-wine-d7648bed2e",
+       "provider_id": "puerto-tours",
+       "category": "activity",
+       "title": "Casablanca Valley wine tour",
+       "description": "Visits to two wineries with tastings and lunch, transport from Valparaíso.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T09:30:00-03:00",
+       "ends_at": "2031-01-10T17:30:00-03:00",
+       "travelers": 3,
+       "price": "255.00",
+       "currency": "USD",
+       "revision": "651d905918c23693",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Minimum age 18"
+       ]
+      },
+      {
+       "id": "patagonia-valpo-murals-f1494c7e71",
+       "provider_id": "patagonia-trails",
+       "category": "activity",
+       "title": "Valparaíso murals walking tour",
+       "description": "Three-hour walk through the hills, funiculars included.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T10:00:00-03:00",
+       "ends_at": "2031-01-10T13:00:00-03:00",
+       "travelers": 3,
+       "price": "75.00",
+       "currency": "USD",
+       "revision": "ceb8d340b54fbeb2",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": []
+      },
+      {
+       "id": "puerto-valpo-bay-boat-3838bab736",
+       "provider_id": "puerto-tours",
+       "category": "activity",
+       "title": "Valparaíso bay boat ride",
+       "description": "Forty-minute boat ride around the harbor from Muelle Prat.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T12:00:00-03:00",
+       "ends_at": "2031-01-10T12:40:00-03:00",
+       "travelers": 3,
+       "price": "24.00",
+       "currency": "USD",
+       "revision": "7e2543f8216c58b2",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Life jackets mandatory"
+       ]
+      },
+      {
+       "id": "puerto-valpo-poets-walk-697f909bd4",
+       "provider_id": "puerto-tours",
+       "category": "activity",
+       "title": "Poets' house and Cerro Bellavista walk",
+       "description": "Afternoon walk through the open-air museum ending at a poet's house museum.",
+       "destination": "Valparaíso",
+       "origin": null,
+       "starts_at": "2031-01-10T15:00:00-03:00",
+       "ends_at": "2031-01-10T17:30:00-03:00",
+       "travelers": 3,
+       "price": "66.00",
+       "currency": "USD",
+       "revision": "18af043a234c903b",
+       "available": true,
+       "valid_until": "2030-12-31T12:00:00Z",
+       "restrictions": [
+        "Many stairs"
+       ]
+      }
+     ],
+     "warnings": [],
+     "retry_after": null,
+     "error_message": null,
+     "provider_request_id": null
+    }
+   ]
+  }
+ }
+}

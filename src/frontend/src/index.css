@@ -128,3 +128,16 @@ fieldset {
   color: #9a6700;
   font-size: 0.875rem;
 }
+
+.conversation {
+  list-style: none;
+  padding: 0;
+}
+
+.turn {
+  margin: 0.5rem 0;
+}
+
+.answer {
+  white-space: pre-wrap;
+}

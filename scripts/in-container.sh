@@ -8,6 +8,7 @@ msg="${2:-describe the change}"
 
 BACKEND=src/backend
 MOCK=src/provider_mock
+ASSISTANT=src/assistant
 MOCK_PORT=4010
 
 ready() { [[ -f "$1/pyproject.toml" ]]; }
@@ -22,7 +23,7 @@ uvp() {
 }
 
 python_projects() {
-  for p in "$BACKEND" "$MOCK"; do
+  for p in "$BACKEND" "$MOCK" "$ASSISTANT"; do
     if ready "$p"; then echo "$p"; else skip "$p" >&2; fi
   done
 }
@@ -63,12 +64,15 @@ run_task() {
       ;;
     format)
       for p in $(python_projects); do uvp "$p" ruff format "$p"; uvp "$p" ruff check --fix "$p"; done
+      if ready "$ASSISTANT"; then uvp "$ASSISTANT" ruff format evals; uvp "$ASSISTANT" ruff check --fix evals; fi
       ;;
     format-check)
       for p in $(python_projects); do uvp "$p" ruff format --check "$p"; done
+      if ready "$ASSISTANT"; then uvp "$ASSISTANT" ruff format --check evals; fi
       ;;
     lint)
       for p in $(python_projects); do uvp "$p" ruff check "$p"; done
+      if ready "$ASSISTANT"; then uvp "$ASSISTANT" ruff check evals; fi
       ;;
     typecheck)
       for p in $(python_projects); do (cd "$p" && UV_PROJECT_ENVIRONMENT="/venvs/$(basename "$p")" uv run mypy); done
@@ -89,6 +93,10 @@ run_task() {
       # PYTEST_ARGS is split into words on purpose; paths are relative to src/backend.
       # shellcheck disable=SC2086
       (cd "$BACKEND" && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run pytest ${PYTEST_ARGS:-})
+      # The assistant service needs no database or mock: its tests fake the MCP server and model.
+      if [[ -z "${PYTEST_ARGS:-}" ]] && ready "$ASSISTANT"; then
+        (cd "$ASSISTANT" && UV_PROJECT_ENVIRONMENT=/venvs/assistant uv run pytest)
+      fi
       ;;
     test-mock)
       if ready "$MOCK"; then uvp "$MOCK" pytest "$MOCK"; else skip "$MOCK"; fi
@@ -111,14 +119,15 @@ run_task() {
       if ready "$BACKEND"; then (cd "$BACKEND" && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run alembic upgrade head && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run alembic check); else skip "$BACKEND"; fi
       ;;
     eval)
-      if ready "$BACKEND" && [[ -d evals/deterministic ]]; then uvp "$BACKEND" pytest evals/deterministic; else echo "No deterministic evaluations yet; skipping."; fi
+      # Evaluations exercise the assistant, so they run in its environment.
+      if ready "$ASSISTANT" && [[ -d evals/deterministic ]]; then uvp "$ASSISTANT" pytest evals/deterministic; else echo "No deterministic evaluations yet; skipping."; fi
       ;;
     eval-llm)
       if [[ -z "${LLM_API_KEY:-}" ]]; then
         echo "LLM_API_KEY is not set. Model-backed evaluations need a key and cost money; see README." >&2
         exit 1
       fi
-      if ready "$BACKEND" && [[ -d evals/llm ]]; then uvp "$BACKEND" pytest evals/llm; else echo "No model-backed evaluations yet; skipping."; fi
+      if ready "$ASSISTANT" && [[ -d evals/llm ]]; then uvp "$ASSISTANT" pytest evals/llm; else echo "No model-backed evaluations yet; skipping."; fi
       ;;
     check-python)
       for t in contract-unchanged format-check lint typecheck lint-imports check-migrations test test-mock contract-test eval; do

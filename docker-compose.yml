@@ -64,7 +64,34 @@ services:
     # Above the typical handler time; a job still running at SIGKILL is rerun after its lease.
     stop_grace_period: 30s
 
-  # Vite dev server for the SPA; /api/* is proxied to the API, so the browser needs no CORS.
+  # The read-only trip assistant. It reaches the application only through the API's internal
+  # MCP endpoint, with the signed-in user's token, and needs no database.
+  assistant:
+    build: ./src/assistant
+    image: travel-assistant:local
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MCP_URL: http://api:8000/mcp/
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      ASSISTANT_MAX_TOOL_CALLS: ${ASSISTANT_MAX_TOOL_CALLS:-8}
+      ASSISTANT_TIMEOUT_SECONDS: ${ASSISTANT_TIMEOUT_SECONDS:-60}
+    ports:
+      - "${ASSISTANT_PORT:-8021}:8000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Vite dev server for the SPA; /api/* is proxied to the API and /assistant/* to the
+  # assistant, so the browser needs no CORS.
   frontend:
     image: node:22-alpine
     restart: unless-stopped
@@ -72,6 +99,7 @@ services:
     command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173"]
     environment:
       API_PROXY_TARGET: http://api:8000
+      ASSISTANT_PROXY_TARGET: http://assistant:8000
       VITE_USE_POLLING: "true"
     ports:
       - "${FRONTEND_PORT:-5183}:5173"

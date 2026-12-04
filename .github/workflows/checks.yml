@@ -34,7 +34,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CI_CACHE_DIR }}/uv
-          key: uv-${{ hashFiles('src/backend/uv.lock', 'src/provider_mock/uv.lock') }}
+          key: uv-${{ hashFiles('src/backend/uv.lock', 'src/provider_mock/uv.lock', 'src/assistant/uv.lock') }}
           restore-keys: uv-
       - run: ./task.sh contract-unchanged
       - run: ./task.sh format-check

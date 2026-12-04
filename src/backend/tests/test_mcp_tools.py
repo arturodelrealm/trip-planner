@@ -239,6 +239,34 @@ async def test_get_trip_reports_quotes_as_estimates_with_their_validity(
     assert IssueCode.EXPIRED_QUOTE in [issue["code"] for issue in issues["result"]]
 
 
+async def test_get_trip_with_a_booking_matches_its_published_output_schema(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    shared_trip: SharedTrip,
+    clock: FrozenClock,
+) -> None:
+    query = SearchQuery(
+        category=Category.ACTIVITY,
+        destination="Lisbon",
+        starts_on=date(2030, 6, 11),
+        ends_on=date(2030, 6, 11),
+        travelers=3,
+    )
+    offer = make_offer(query, offer_id="booked", price="120.00")
+    item_id = await insert_item(db_session, shared_trip.id, offer, clock.now())
+    await insert_booking(
+        db_session, shared_trip.id, item_id, offer, BookingStatus.CONFIRMED, clock.now()
+    )
+
+    # The official client validates structured content against the tool's output schema.
+    async with mcp_client(app, await _token(client, "viewer")) as mcp:
+        detail = _structured(await mcp.call_tool("get_trip", {"trip_id": shared_trip.id}))
+
+    [booking] = detail["itinerary"]["items"][0]["bookings"]
+    assert (booking["item_id"], booking["offer"]["id"]) == (item_id, "booked")
+
+
 async def test_get_budget_matches_the_itinerary_and_shows_booked_and_quoted_prices(
     app: FastAPI,
     client: httpx.AsyncClient,

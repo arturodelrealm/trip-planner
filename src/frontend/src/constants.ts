@@ -143,3 +143,17 @@ export type DocumentStatus = (typeof DocumentStatus)[keyof typeof DocumentStatus
 
 /** sessionStorage key for the signed-in session (token and user). */
 export const SESSION_STORAGE_KEY = 'travel.session'
+
+export const ChatRole = {
+  User: 'user',
+  Assistant: 'assistant',
+} as const
+export type ChatRole = (typeof ChatRole)[keyof typeof ChatRole]
+
+/** Server-sent event names of the assistant stream. */
+export const AssistantEvent = {
+  Tool: 'tool',
+  Answer: 'answer',
+  Error: 'error',
+} as const
+export type AssistantEvent = (typeof AssistantEvent)[keyof typeof AssistantEvent]
