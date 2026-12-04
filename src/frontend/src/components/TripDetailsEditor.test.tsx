@@ -23,7 +23,7 @@ function renderTrip(
     [`GET ${TRIP}/items`]: [{ status: 200, body: itineraryFixture({ trip_version: 3 }) }],
     [`PUT ${TRIP}`]: put,
   })
-  renderApp(Paths.trip(trip.id))
+  renderApp(`${Paths.trip(trip.id)}?tab=details`)
   return fetchMock
 }
 

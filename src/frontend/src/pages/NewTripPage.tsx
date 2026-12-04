@@ -25,7 +25,7 @@ export function NewTripPage() {
     <>
       <h1>New trip</h1>
       {/* The backend owns validation; its field messages are shown next to each field. */}
-      <form noValidate onSubmit={handleSubmit}>
+      <form noValidate onSubmit={handleSubmit} className="card form-card">
         <TripFields values={values} onChange={setValues} fields={fields} />
 
         {formMessages.length > 0 && (

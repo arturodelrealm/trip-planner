@@ -99,7 +99,7 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
       {rowError && (
         <SaveError error={rowError} currentVersion={version} onReapply={reapplyRow} busy={busy} />
       )}
-      <ul aria-label="Trip members">
+      <ul aria-label="Trip members" className="member-list">
         {members.data.members.map((member) => (
           <li key={member.user_id} className="row">
             <span>
@@ -123,6 +123,7 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
                 </select>
                 <button
                   type="button"
+                  className="danger"
                   disabled={busy}
                   aria-label={`Remove ${member.username}`}
                   onClick={() => handleRemove(member)}
@@ -131,7 +132,9 @@ export function MembersSection({ tripId, role }: { tripId: string; role: TripRol
                 </button>
               </>
             ) : (
-              <span>{member.role}</span>
+              <span className="badge" data-status={member.role}>
+                {member.role}
+              </span>
             )}
           </li>
         ))}

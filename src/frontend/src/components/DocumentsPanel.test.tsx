@@ -41,7 +41,7 @@ function renderTrip(role: TripRole, routes: Parameters<typeof mockApi>[0] = {}) 
     [`GET ${DOCUMENTS}`]: [{ status: 200, body: [] }],
     ...routes,
   })
-  renderApp(Paths.trip(trip.id))
+  renderApp(`${Paths.trip(trip.id)}?tab=documents`)
   return fetchMock
 }
 

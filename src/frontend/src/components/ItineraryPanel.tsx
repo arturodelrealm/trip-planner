@@ -72,9 +72,9 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
         />
       )}
       {items.length === 0 ? (
-        <p>No options selected yet. Add options from the search results below.</p>
+        <p>No options selected yet. Add options from the Search options tab.</p>
       ) : (
-        <ol aria-label="Itinerary items">
+        <ol aria-label="Itinerary items" className="item-list">
           {items.map((item) => (
             <li key={item.id} className="offer">
               <ItemView item={item} />
@@ -83,6 +83,7 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
                 <p>
                   <button
                     type="button"
+                    className="danger"
                     disabled={removeItem.isPending}
                     onClick={() => remove(item)}
                     aria-label={`Remove “${item.offer.title}”`}
@@ -166,7 +167,9 @@ function ItemView({ item }: { item: ItineraryItem }) {
         {offer.travelers} traveler(s)
       </p>
       <p>
-        <span className="badge">{BASIS_LABELS[item.price_basis]}</span>{' '}
+        <span className="badge" data-status={item.price_basis}>
+          {BASIS_LABELS[item.price_basis]}
+        </span>{' '}
         {accepted ? `${accepted} ` : ''}
         {formatMoney(item.price, offer.currency)} total
         {accepted &&
@@ -187,32 +190,52 @@ function BudgetView({ budget }: { budget: Budget }) {
   return (
     <>
       <h3>Budget</h3>
-      <dl aria-label="Budget">
-        <dt>Budget</dt>
-        <dd>{money(budget.budget_amount)}</dd>
-        <dt>Confirmed</dt>
-        <dd>{money(budget.confirmed)}</dd>
-        <dt>Pending</dt>
-        <dd>{money(budget.pending)}</dd>
-        <dt>Unknown outcome</dt>
-        <dd>{money(budget.unknown)}</dd>
-        <dt>Estimates</dt>
-        <dd>{money(budget.estimate)}</dd>
-        <dt>Expired estimates</dt>
-        <dd>{money(budget.expired_estimate)}</dd>
-        <dt>Outstanding estimates</dt>
-        <dd>{money(budget.outstanding_estimates)}</dd>
-        <dt>Projected total</dt>
-        <dd>
-          <strong>{money(budget.projected_total)}</strong>
-        </dd>
-        <dt>Budget remaining</dt>
-        <dd>{money(budget.budget_remaining)}</dd>
-        <dt>Per traveler</dt>
-        <dd>
-          about {money(budget.projected_per_traveler)}{' '}
-          <span className="muted">(display only; totals are exact)</span>
-        </dd>
+      <dl aria-label="Budget" className="budget">
+        <div>
+          <dt>Budget</dt>
+          <dd>{money(budget.budget_amount)}</dd>
+        </div>
+        <div className="highlight">
+          <dt>Projected total</dt>
+          <dd>
+            <strong>{money(budget.projected_total)}</strong>
+          </dd>
+        </div>
+        <div>
+          <dt>Budget remaining</dt>
+          <dd>{money(budget.budget_remaining)}</dd>
+        </div>
+        <div>
+          <dt>Confirmed</dt>
+          <dd>{money(budget.confirmed)}</dd>
+        </div>
+        <div>
+          <dt>Pending</dt>
+          <dd>{money(budget.pending)}</dd>
+        </div>
+        <div>
+          <dt>Unknown outcome</dt>
+          <dd>{money(budget.unknown)}</dd>
+        </div>
+        <div>
+          <dt>Estimates</dt>
+          <dd>{money(budget.estimate)}</dd>
+        </div>
+        <div>
+          <dt>Expired estimates</dt>
+          <dd>{money(budget.expired_estimate)}</dd>
+        </div>
+        <div>
+          <dt>Outstanding estimates</dt>
+          <dd>{money(budget.outstanding_estimates)}</dd>
+        </div>
+        <div>
+          <dt>Per traveler</dt>
+          <dd>
+            about {money(budget.projected_per_traveler)}{' '}
+            <span className="muted">(display only; totals are exact)</span>
+          </dd>
+        </div>
       </dl>
     </>
   )
