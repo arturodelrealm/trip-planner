@@ -93,7 +93,8 @@ async def test_adding_stores_the_providers_current_terms_not_what_the_client_saw
     assert item["offer"]["revision"] == "rev-2"
     assert item["price_basis"] == PriceBasis.ESTIMATE
     assert item["quoted_at"] == clock.now().isoformat().replace("+00:00", "Z")
-    assert body["estimated_total"] == "455.50"
+    assert item["price"] == "455.50"
+    assert body["budget"]["estimate"] == body["budget"]["projected_total"] == "455.50"
     state = await trip_state(db_session, shared_trip.id)
     assert state.version == 2
     assert state.items == ["hotel"]
@@ -351,4 +352,5 @@ async def test_a_quote_past_valid_until_reads_as_an_expired_estimate(
 
     assert body["items"][0]["price_basis"] == PriceBasis.EXPIRED_ESTIMATE
     assert IssueCode.EXPIRED_QUOTE in {issue["code"] for issue in body["issues"]}
-    assert body["estimated_total"] == "420.00"
+    assert body["budget"]["expired_estimate"] == body["budget"]["projected_total"] == "420.00"
+    assert body["budget"]["estimate"] == "0.00"

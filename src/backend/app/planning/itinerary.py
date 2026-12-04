@@ -1,4 +1,4 @@
-"""Pure itinerary checks and estimate totals: plain data in, plain data out, no I/O.
+"""Pure itinerary checks: plain data in, plain data out, no I/O.
 
 The scheduling rules are deliberately simple and are explained in the UI and README:
 - Schedules are half-open intervals compared as instants, so back-to-back items never
@@ -43,6 +43,7 @@ class IssueCode(StrEnum):
     OUTSIDE_TRIP_DATES = "OUTSIDE_TRIP_DATES"
     TRAVELERS_MISMATCH = "TRAVELERS_MISMATCH"
     NIGHTS_WITHOUT_ACCOMMODATION = "NIGHTS_WITHOUT_ACCOMMODATION"
+    BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
 
 
 @dataclass(frozen=True)
@@ -83,12 +84,6 @@ def price_basis(
     if current_booking is not None and current_booking in _BOOKED_BASIS:
         return _BOOKED_BASIS[current_booking]
     return PriceBasis.EXPIRED_ESTIMATE if item.valid_until <= now else PriceBasis.ESTIMATE
-
-
-def estimated_total(items: list[PlannedItem]) -> Decimal:
-    """Exact sum of the quoted totals. Each price already covers the whole party and the whole
-    option, so nothing is multiplied by nights or travelers."""
-    return sum((item.price for item in items), Decimal("0.00"))
 
 
 def itinerary_issues(trip: TripFacts, items: list[PlannedItem], now: datetime) -> list[Issue]:

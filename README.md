@@ -2,7 +2,7 @@
 
 A shared trip planner with provider search, itinerary editing, costs, simulated bookings, downloadable trip documents, and a read-only AI assistant that uses tools through MCP. Built for the take-home described in [candidate-guide.md](candidate-guide.md) and [prd.md](prd.md).
 
-> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), and US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. The budget view, conflict explanations, documents, and the assistant are not built yet.
+> **Status:** login, US-01 (create and return to a trip), US-02 (sharing), US-03 (search and compare options), US-04 (build an itinerary), US-05 (budget), and US-07/US-08 (bookings with confirmed terms and recovery from uncertain outcomes) are implemented end to end, backend and frontend. The provider mock is implemented and runs in the stack. Conflict explanations, documents, and the assistant are not built yet.
 
 ## Documents
 
@@ -148,7 +148,7 @@ To see every state on the demo trip (San Pedro de Atacama and Valparaíso): acco
 
 Editors and the organizer see "Add to itinerary" on each available search result. The server fetches the offer's current terms from the provider and stores those, never the price the browser sent; if the price changed since the search, the page says "price updated from X to Y", and an option that is no longer available is not added. The itinerary section lists the selected options by start time (the order follows the schedule; there is nothing to arrange by hand), each with its schedule in local time, its quoted total, whether it is an estimate or an expired estimate, and when it was quoted. Editors can remove items; viewers see the list only. Every change sends the trip version it was based on: if someone else changed the trip first, nothing is saved, the page says so, and it reloads the itinerary for you to reapply the change.
 
-Below the items, the page shows the estimated total (the exact sum of the quoted totals, never multiplied by nights or travelers) and the things to check. The scheduling rules are deliberately simple, and the page explains them under "How schedules are checked":
+Below the items, the page shows the budget and the things to check. Each item shows the price it counts: booked and in-progress items at the price accepted for their booking ("Booked at X", with the last quote when it differs), other items at their latest quote. The budget block lists the budget, the confirmed, pending, unknown-outcome, estimate and expired-estimate subtotals, the projected total, the budget remaining (negative when over budget, which is also flagged under "Things to check"), and an approximate per-traveler figure. The page explains the rules under "How prices are counted": prices are totals for the whole party and option and are never multiplied by nights or travelers; totals are exact sums in USD; the per-traveler figure is rounded half up to the cent for display and never added up. The scheduling rules are deliberately simple, and the page explains them under "How schedules are checked":
 
 - Items are listed by start time.
 - Times are compared as exact instants; an item that ends when the next starts does not conflict.

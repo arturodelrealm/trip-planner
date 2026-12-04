@@ -8,6 +8,9 @@ export interface ItineraryItem {
   id: string
   offer: Offer
   price_basis: PriceBasis
+  /** Decimal string the item counts toward the totals: the accepted booking price for confirmed,
+   * pending and unknown items, otherwise the last quote (`offer.price`). */
+  price: string
   quoted_at: string
   /** Every booking attempt, newest first; the first one is the current booking. */
   bookings: Booking[]
@@ -25,8 +28,22 @@ export interface Itinerary {
   trip_version: number
   items: ItineraryItem[]
   issues: ItineraryIssue[]
-  /** Decimal string: the sum of the items' quoted totals. */
-  estimated_total: string
+  budget: Budget
+}
+
+/** Decimal strings computed by the backend: exact subtotals per price basis and totals.
+ * `projected_per_traveler` is rounded for display only. */
+export interface Budget {
+  budget_amount: string
+  confirmed: string
+  pending: string
+  unknown: string
+  estimate: string
+  expired_estimate: string
+  outstanding_estimates: string
+  projected_total: string
+  budget_remaining: string
+  projected_per_traveler: string
   currency: Currency
 }
 

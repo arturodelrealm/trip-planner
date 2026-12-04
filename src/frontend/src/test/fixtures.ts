@@ -1,5 +1,5 @@
 import { Currency, TripRole } from '../constants'
-import type { Itinerary } from '../services/itinerary'
+import type { Budget, Itinerary } from '../services/itinerary'
 import type { TripMembers } from '../services/members'
 import type { Trip } from '../services/trips'
 
@@ -50,7 +50,24 @@ export function itineraryFixture(overrides: Partial<Itinerary> = {}): Itinerary 
     trip_version: 1,
     items: [],
     issues: [],
-    estimated_total: '0.00',
+    budget: budgetFixture(),
+    ...overrides,
+  }
+}
+
+/** Budget totals as the backend returns them; all zero unless overridden. */
+export function budgetFixture(overrides: Partial<Budget> = {}): Budget {
+  return {
+    budget_amount: '2500.00',
+    confirmed: '0.00',
+    pending: '0.00',
+    unknown: '0.00',
+    estimate: '0.00',
+    expired_estimate: '0.00',
+    outstanding_estimates: '0.00',
+    projected_total: '0.00',
+    budget_remaining: '2500.00',
+    projected_per_traveler: '0.00',
     currency: Currency.Usd,
     ...overrides,
   }

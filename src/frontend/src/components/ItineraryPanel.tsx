@@ -4,7 +4,7 @@ import { ACTIVE_BOOKING_STATUSES, PriceBasis, TripRole } from '../constants'
 import { itineraryErrorMessage, useItinerary, useRemoveItem } from '../hooks/useItinerary'
 import { formatInstant } from '../lib/dates'
 import { formatMoney } from '../lib/money'
-import type { ItineraryItem } from '../services/itinerary'
+import type { Budget, ItineraryItem } from '../services/itinerary'
 import { BookingSection } from './BookingSection'
 
 const BASIS_LABELS: Record<PriceBasis, string> = {
@@ -15,7 +15,11 @@ const BASIS_LABELS: Record<PriceBasis, string> = {
   [PriceBasis.Unknown]: 'Unknown',
 }
 
-const QUOTE_BASES: readonly PriceBasis[] = [PriceBasis.Estimate, PriceBasis.ExpiredEstimate]
+const ACCEPTED_LABELS: Partial<Record<PriceBasis, string>> = {
+  [PriceBasis.Confirmed]: 'Booked at',
+  [PriceBasis.Pending]: 'Accepted at',
+  [PriceBasis.Unknown]: 'Accepted at',
+}
 
 function hasActiveBooking(item: ItineraryItem): boolean {
   const [current] = item.bookings
@@ -82,11 +86,7 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
           ))}
         </ol>
       )}
-      <p>
-        Estimated total:{' '}
-        <strong>{formatMoney(itinerary.data.estimated_total, itinerary.data.currency)}</strong>{' '}
-        <span className="muted">(sum of the latest quotes; an estimate, not a confirmed cost)</span>
-      </p>
+      <BudgetView budget={itinerary.data.budget} />
       <h3>Things to check</h3>
       {issues.length === 0 ? (
         <p>No issues found.</p>
@@ -117,9 +117,23 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
             Each night of the trip, from the first day to the night before the last day, needs a
             stay. Dates are the local dates of each item.
           </li>
+        </ul>
+      </details>
+      <details>
+        <summary>How prices are counted</summary>
+        <ul aria-label="Pricing rules">
           <li>
-            Prices are the provider’s latest quotes for the whole party and option. They expire at
-            their “valid until” time and are checked again before booking.
+            Booked and in-progress items count at the price accepted for their booking; other items
+            count at their latest quote, which is an estimate and is checked again before booking.
+          </li>
+          <li>Expired estimates still count at their last quote until the item is reviewed.</li>
+          <li>
+            Every price is the total for the whole party and option; nothing is multiplied by nights
+            or travelers.
+          </li>
+          <li>
+            Totals are exact sums in USD. The per-traveler figure is rounded half up to the cent for
+            display and is never added up.
           </li>
         </ul>
       </details>
@@ -130,10 +144,7 @@ export function ItineraryPanel({ tripId, role }: { tripId: string; role: TripRol
 function ItemView({ item }: { item: ItineraryItem }) {
   const { offer } = item
   const expired = item.price_basis === PriceBasis.ExpiredEstimate
-  // A booked or in-flight item is priced at the terms accepted for its current booking.
-  const [current] = item.bookings
-  const quoted = QUOTE_BASES.includes(item.price_basis) || current === undefined
-  const price = quoted ? offer.price : current.accepted_price
+  const accepted = ACCEPTED_LABELS[item.price_basis]
   return (
     <>
       <strong>{offer.title}</strong>{' '}
@@ -147,13 +158,53 @@ function ItemView({ item }: { item: ItineraryItem }) {
       </p>
       <p>
         <span className="badge">{BASIS_LABELS[item.price_basis]}</span>{' '}
-        {formatMoney(price, offer.currency)} total{!quoted && ' (accepted)'}
+        {accepted ? `${accepted} ` : ''}
+        {formatMoney(item.price, offer.currency)} total
+        {accepted &&
+          item.price !== offer.price &&
+          ` (last quote ${formatMoney(offer.price, offer.currency)}, ${formatInstant(item.quoted_at)})`}
         {!offer.available && ' · Unavailable at last quote'}
       </p>
       <p className="muted">
         Quoted at {formatInstant(item.quoted_at)};{' '}
         {expired ? 'price was valid until' : 'price valid until'} {formatInstant(offer.valid_until)}
       </p>
+    </>
+  )
+}
+
+function BudgetView({ budget }: { budget: Budget }) {
+  const money = (amount: string) => formatMoney(amount, budget.currency)
+  return (
+    <>
+      <h3>Budget</h3>
+      <dl aria-label="Budget">
+        <dt>Budget</dt>
+        <dd>{money(budget.budget_amount)}</dd>
+        <dt>Confirmed</dt>
+        <dd>{money(budget.confirmed)}</dd>
+        <dt>Pending</dt>
+        <dd>{money(budget.pending)}</dd>
+        <dt>Unknown outcome</dt>
+        <dd>{money(budget.unknown)}</dd>
+        <dt>Estimates</dt>
+        <dd>{money(budget.estimate)}</dd>
+        <dt>Expired estimates</dt>
+        <dd>{money(budget.expired_estimate)}</dd>
+        <dt>Outstanding estimates</dt>
+        <dd>{money(budget.outstanding_estimates)}</dd>
+        <dt>Projected total</dt>
+        <dd>
+          <strong>{money(budget.projected_total)}</strong>
+        </dd>
+        <dt>Budget remaining</dt>
+        <dd>{money(budget.budget_remaining)}</dd>
+        <dt>Per traveler</dt>
+        <dd>
+          about {money(budget.projected_per_traveler)}{' '}
+          <span className="muted">(display only; totals are exact)</span>
+        </dd>
+      </dl>
     </>
   )
 }

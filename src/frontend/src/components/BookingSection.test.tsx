@@ -79,13 +79,14 @@ function item(
     id: `item-${id}`,
     offer: offer(id),
     price_basis: basis,
+    price: '420.00',
     quoted_at: '2030-06-01T12:00:00Z',
     bookings,
   }
 }
 
 function itinerary(...items: ItineraryItem[]) {
-  return itineraryFixture({ trip_version: 3, items, estimated_total: '420.00' })
+  return itineraryFixture({ trip_version: 3, items })
 }
 
 function review(overrides: Partial<BookingReview> = {}): BookingReview {

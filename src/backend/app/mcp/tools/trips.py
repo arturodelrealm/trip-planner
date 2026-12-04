@@ -27,9 +27,11 @@ def register(mcp: MCPServer, state: State) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_trip(trip_id: uuid.UUID, ctx: ToolContext) -> TripDetailOut:
-        """A trip with its itinerary in schedule order. Item prices are the last quoted
-        estimates (totals for the whole party, USD), not bookings: `price_basis` says
-        whether a quote is still valid, and `estimated_total` is their sum."""
+        """A trip with its itinerary in schedule order. Prices are USD totals for the whole
+        party and option. `offer.price` is the last quote, an estimate. Each item's `price`
+        is what it counts: the accepted booking price when `price_basis` is confirmed,
+        pending or unknown, otherwise the quote. `budget` has exact subtotals per basis,
+        the projected total and the budget remaining."""
         async with state.sessionmaker() as session:
             trip = await trip_queries.get_trip(session, trip_id, current_user(ctx).id)
             if trip is None:

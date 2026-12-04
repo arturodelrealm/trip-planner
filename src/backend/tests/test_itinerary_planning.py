@@ -1,4 +1,4 @@
-"""Pure itinerary checks: totals, expiry, overlaps, trip dates, party size, and nights
+"""Pure itinerary checks: expiry, overlaps, trip dates, party size, and nights
 without accommodation."""
 
 import uuid
@@ -14,7 +14,6 @@ from app.planning.itinerary import (
     PlannedItem,
     PriceBasis,
     TripFacts,
-    estimated_total,
     itinerary_issues,
     price_basis,
 )
@@ -55,23 +54,6 @@ FULL_STAY = _stay(10, 13)
 
 def _codes(items: list[PlannedItem]) -> list[IssueCode]:
     return [issue.code for issue in itinerary_issues(TRIP, items, NOW)]
-
-
-def test_estimated_total_is_the_exact_sum_of_quoted_totals_never_multiplied() -> None:
-    # A three-night stay for three travelers: the quoted price is already the total.
-    items = [
-        replace(FULL_STAY, price=Decimal("420.10")),
-        _item(Category.ACTIVITY, _at(11, 9), _at(11, 12), price=Decimal("0.20")),
-    ]
-
-    total = estimated_total(items)
-
-    assert total == Decimal("420.30")
-    assert str(total) == "420.30"
-
-
-def test_estimated_total_of_an_empty_itinerary_is_zero_with_cents() -> None:
-    assert str(estimated_total([])) == "0.00"
 
 
 def test_a_quote_expires_at_valid_until_measured_with_the_given_now() -> None:

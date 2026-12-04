@@ -66,7 +66,7 @@ src/backend/app/
   core/        config (pydantic-settings), db session, auth, errors, logging, request ids
   trips/       trips, destinations, members, roles
   itinerary/   items, ordering, quote snapshot, optimistic version checks
-  planning/    pure functions: pricing totals, itinerary issues (no I/O)
+  planning/    pure functions: itinerary issues (itinerary.py), pricing lines and budget totals (budget.py); no I/O
   provider/    the only HTTP client for the provider; generated contract models
   search/      search orchestration, short-lived result cache, freshness metadata
   bookings/    booking intents, state machine, submission/reconciliation handlers
@@ -200,7 +200,7 @@ Search result  ──add──▶  Itinerary item  ──book──▶  Booking
 1. **Search result.** Ephemeral: compared and discarded freely; not stored as trip data (only in the short search cache). Any participant can search.
 2. **Itinerary item** (editor+). Adding an option means selecting it for the plan (the PRD minimum): it counts in totals and conflict checks and can be booked. Stores the stable `offerId` and a **quote snapshot** (price, revision, `validUntil`, schedule, restrictions, `quoted_at`). Always shown as an estimate with its age, and as an expired estimate after `validUntil`.
    - **Adding (US-04).** `POST /trips/{id}/items` takes only `{offer_id, expected_version}`. The server releases its database connection, calls `TravelProvider.get_offer`, and stores the answer as the snapshot, so a client can never set a price or schedule. An unavailable offer is refused (409 `OFFER_UNAVAILABLE`); a changed price is stored as quoted, and the UI says "price updated from X to Y" (it is still an estimate, and booking re-checks). An unknown offer is 404 `OFFER_NOT_FOUND`; any other provider failure is 503 `PROVIDER_UNAVAILABLE` with `provider_request_id` and `Retry-After` when known, nothing saved, no automatic retry. A second add of the same offer is 409 `ITEM_ALREADY_IN_ITINERARY`. New items go last.
-   - **Order** follows the schedule: items are listed by start, then end, compared as instants, so a plan always reads chronologically and there is nothing to arrange by hand. **Remove** is `DELETE /trips/{id}/items/{item_id}?expected_version=`. Every write answers with the whole itinerary as read back after commit (`trip_version`, items, issues, `estimated_total`).
+   - **Order** follows the schedule: items are listed by start, then end, compared as instants, so a plan always reads chronologically and there is nothing to arrange by hand. **Remove** is `DELETE /trips/{id}/items/{item_id}?expected_version=`. Every write answers with the whole itinerary as read back after commit (`trip_version`, items with their line `price`, issues, `budget`).
    - **Refresh quote** (not built; deferred): would call `GET /offers/{offerId}`, replace the snapshot, and bump the trip version. Booking review fetches live terms anyway.
    - **Removal is blocked** while the item has a booking in `submitting`, `unknown`, `pending`, or `confirmed` (409 `ITEM_HAS_ACTIVE_BOOKING`). Cancellation is out of scope, so removing it would hide a booking that still exists at the provider. Items whose bookings are all `failed` or `rejected` can be removed; those booking rows remain as history.
 3. **Booking.** Exists only after an editor requests it for an itinerary item and confirms the **current** terms (section 10).
@@ -234,10 +234,9 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
 
 ### Calculations (`planning/`, pure functions)
 
-- **Pricing lines.** One line per itinerary item with a price basis from `planning.itinerary.price_basis`, decided by the item's current booking: `confirmed` (the booking's accepted price), `pending` (accepted price; also for `submitting`), `unknown` (accepted price, outcome not known), `estimate` (last quote; also when the current booking is `failed` or `rejected`), `expired estimate` (quote past `validUntil`). `estimated_total` still sums the quotes; the split by basis comes with US-05.
-- **Totals.** Confirmed total, outstanding estimates, projected total, budget remaining. Offer prices are already totals for the party and the whole stay or segment; nothing is multiplied by nights or travelers.
-- **Rounding.** Provider amounts have exactly two decimals, so sums are exact. Derived values (for example per-traveler display) use `ROUND_HALF_UP` to cents and are display-only.
-- **Totals (US-04).** The itinerary shows one `estimated_total`: the exact sum of the items' quoted prices, labeled as an estimate. The budget comparison and the split by price basis come with US-05.
+- **Pricing lines** (`planning.budget.pricing_line`). One line per itinerary item; its basis and amount come from the same function, so they cannot disagree. The basis is decided by the item's current booking: `confirmed`, `pending` (also for `submitting`) and `unknown` count the booking's **accepted price**; `estimate` (no booking, or the current one `failed` or `rejected`) and `expired_estimate` (quote past `validUntil`) count the **last quote**. The itinerary exposes the amount as each item's `price`; `offer.price` stays the last quote. A confirmed price therefore never moves when the provider's price changes later, and the UI shows "Booked at X (last quote Y)" when the two differ.
+- **Totals** (`planning.budget.budget_totals`, exposed as the itinerary's `budget`). One subtotal per basis (`confirmed`, `pending`, `unknown`, `estimate`, `expired_estimate`), `outstanding_estimates` = estimate + expired estimate, `projected_total` = every line (pending and unknown count because the charge may exist), `budget_remaining` = budget − projected, negative when over. Offer prices are already totals for the party and the whole stay or segment; nothing is multiplied by nights or travelers. Booking transitions do not bump `trip_version`, and the UI's itinerary polling during bookings refreshes the totals.
+- **Rounding.** Provider amounts have exactly two decimals, so every subtotal and total is an exact `Decimal` sum. The only derived value, `projected_per_traveler` = projected ÷ travelers, is rounded `ROUND_HALF_UP` to cents, shown as "about X per traveler (display only)", and never summed or fed into another value.
 - **Itinerary issues** (`planning.itinerary.itinerary_issues`, built in US-04; `now` comes from the injected clock). Each issue has a `code`, a `message`, `item_ids`, and `dates`:
   - `EXPIRED_QUOTE`: `valid_until <= now`.
   - `OFFER_UNAVAILABLE`: unavailable at the last quote.
@@ -245,7 +244,8 @@ Quotes last minutes; group decisions take longer. The design therefore never ass
   - `OUTSIDE_TRIP_DATES`: the item's local start or end date (at its own offset) falls outside the trip dates.
   - `TRAVELERS_MISMATCH`: quoted for a different party size than the trip's.
   - `NIGHTS_WITHOUT_ACCOMMODATION` (the "missing information" check): trip nights, from `starts_on` to the night before `ends_on`, that no stay covers; a stay covers its local check-in date up to, not including, its check-out date.
-  - "Budget exceeded" comes with US-05. The UI and README explain these simplified rules.
+  - `BUDGET_EXCEEDED`: `projected_total > budget_amount` (strictly; equal is within budget). One issue, with no items or dates, whose message states the projected total, the budget and the overrun. Built in `planning.budget.budget_exceeded` and appended by `itinerary.queries.get_itinerary`.
+  - The UI and README explain these simplified rules.
 
 ## 10. Bookings (US-07, US-08)
 
@@ -401,10 +401,10 @@ Official Python MCP SDK (`mcp` 2.x, `MCPServer`), streamable HTTP, mounted in th
 | Tool | Returns | Status |
 |---|---|---|
 | `list_trips` | Trips the user belongs to, with roles | built |
-| `get_trip` | Trip, itinerary items with price basis, issues, estimated total, version | built; booking statuses join with US-07/08 |
-| `get_itinerary_issues` | Expired quotes, unavailable offers, schedule overlaps | built; budget gaps join with US-05 |
+| `get_trip` | Trip, itinerary items with price basis and line price, issues, budget totals, version | built; booking statuses join with US-07/08 |
+| `get_itinerary_issues` | Expired quotes, unavailable offers, schedule overlaps, budget overruns | built |
 | `search_offers` | Same search query as the UI, including partial/failed state and freshness; destination, dates, and travelers come from the trip unless overridden | built |
-| `get_budget` | Pricing lines and totals (estimate vs confirmed) | US-05 |
+| `get_budget` | Pricing lines (basis, counted price, last quote, validity) and the same budget block as the itinerary | built |
 | `get_offer` | Current terms for one offer | deferred: offers are not trip-scoped, and each fetch would consume the mock's price-change and sell-out scenarios before the user adds the offer |
 
 No tool writes. `tests/test_mcp_tools.py` asserts the exact tool list; import-linter blocks `*.service` imports from `app.mcp`. Changing the tool list means updating that test and the evaluations.
@@ -516,7 +516,8 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - The search cache lives in each API process: replicas do not share it, and a restart empties it.
 - The transport origin is typed per search; trips do not store one.
 - Adding an option calls the provider once (`GET /offers/{id}`), so it fails while the provider is down. Each call also counts toward the mock's quote scenarios: the flaky-price hotel changes price and the sells-out trek becomes unavailable on their second retrieval, which with an add-time fetch is the booking review.
-- Itinerary scheduling rules are simplified (see §9): no travel times, transfers, opening hours, or time-zone-aware "same day" rules beyond each item's own offset. A quote is not refreshed in place; an expired estimate stays flagged until booking review fetches current terms.
+- Itinerary scheduling rules are simplified (see §9): no travel times, transfers, opening hours, or time-zone-aware "same day" rules beyond each item's own offset. A quote is not refreshed in place; an expired estimate stays flagged until booking review fetches current terms, and it keeps counting at its last quote in the totals.
+- Totals or a budget remainder beyond ±9,999,999,999.99 exceed `MoneyAmount` (12 digits) and fail response validation. Each stored price fits `NUMERIC(12,2)`, but their sum is not capped; this is not handled.
 - An offer can be selected once per trip; two identical rooms need two offers.
 - Search has no per-user rate limit; a rate-limited provider shows up as `failed` with `retry_after`.
 - Login has no rate limiting or lockout; acceptable for seeded test identities, required before any real deployment.
@@ -526,7 +527,7 @@ Alternative considered: server-rendered templates with HTMX (less JavaScript, on
 - No heartbeat: a crashed worker's job waits up to the full lease (300 s) before it is rerun. Pickup latency for new work is up to the poll interval (1 s).
 - `run_worker` does not catch database errors from claiming or failure bookkeeping: the process logs `worker_crashed`, exits, and compose `restart: unless-stopped` brings it back, and a job in flight is rerun after its lease.
 - The worker installs its signal handlers through the Unix event loop, so it runs in the Linux container, not directly on Windows.
-- MCP covers trips, itinerary issues, and search for now; budget totals (US-05), booking statuses (US-07/08), and documents arrive as those features do. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
+- MCP covers trips, itinerary issues, budget, and search for now; booking statuses (US-07/08) and documents arrive as those features do. The built-in assistant (US-11) is the only client; until it exists, discovery and invocation through MCP are proven by tests with the official MCP client.
 - The MCP endpoint is `/mcp/` with a trailing slash, because the SDK app is mounted; `/mcp` redirects.
 
 ## 20. Decisions

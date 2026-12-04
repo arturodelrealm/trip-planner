@@ -243,11 +243,11 @@ describe('SearchPanel', () => {
           id: 'item-1',
           offer: offer({ price: '1300.00', revision: 'rev-2' }),
           price_basis: PriceBasis.Estimate,
+          price: '1300.00',
           quoted_at: '2030-06-01T12:01:00Z',
           bookings: [],
         },
       ],
-      estimated_total: '1300.00',
     })
     const fetchMock = renderSearch(
       TripRole.Editor,
