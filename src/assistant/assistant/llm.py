@@ -77,8 +77,9 @@ class LLMClient(Protocol):
 
 
 def build_llm_client(settings: Settings) -> LLMClient | None:
-    """The one place that reads LLM_PROVIDER. None when no provider is configured."""
-    if settings.llm_provider is None:
+    """The one place that reads LLM_PROVIDER. None when no provider or no API key is
+    configured, so a copied .env.example reports "not configured" instead of a vendor 401."""
+    if settings.llm_provider is None or not settings.llm_api_key.get_secret_value():
         return None
     match settings.llm_provider:
         case LLMProviderKind.OPENAI_COMPATIBLE:

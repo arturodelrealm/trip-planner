@@ -7,7 +7,9 @@ from typing import Any
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
+from assistant.config import LLMProviderKind, Settings
 from assistant.llm import (
     LLMClient,
     LLMError,
@@ -20,6 +22,7 @@ from assistant.llm import (
     ToolCall,
     ToolSpec,
     Usage,
+    build_llm_client,
 )
 from assistant.openai_compatible import OpenAICompatibleClient
 from assistant.scripted_llm import ScriptedLLM
@@ -186,3 +189,14 @@ async def test_the_openai_compatible_request_carries_tools_and_the_tool_exchange
         "content": '{"results": []}',
     }
     assert "tools" not in without_tools
+
+
+def test_a_provider_without_an_api_key_counts_as_not_configured() -> None:
+    settings = Settings(
+        llm_provider=LLMProviderKind.OPENAI_COMPATIBLE,
+        llm_base_url="https://api.groq.com/openai/v1",
+        llm_model="openai/gpt-oss-120b",
+        llm_api_key=SecretStr(""),
+    )
+
+    assert build_llm_client(settings) is None
