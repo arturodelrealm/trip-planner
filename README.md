@@ -207,6 +207,19 @@ Booking timing is configurable: `BOOKING_MAX_CHECKS` (8 steps per chain), `BOOKI
 
 CI ([`.github/workflows/checks.yml`](.github/workflows/checks.yml)) runs everything `make check` runs (including `check-migrations` and `eval`) on every pull request and every push to `main`, through the same `./task.sh` runner. `make eval-llm` never runs in CI.
 
+To run part of the backend suite, pass pytest arguments in `PYTEST_ARGS`; paths are relative to `src/backend`, as in pytest's own output:
+
+```bash
+make test PYTEST_ARGS='tests/test_auth.py -x'
+PYTEST_ARGS='-k logout' ./task.sh test
+```
+
+```powershell
+$env:PYTEST_ARGS = 'tests/test_auth.py'; .\tasks.ps1 test; Remove-Item Env:PYTEST_ARGS
+```
+
+Python tasks run in `travel-python-tools:local`, a small image with uv preinstalled that is built from [scripts/python-tools.Dockerfile](scripts/python-tools.Dockerfile) on first use (rebuild it with `docker compose build python-tools` after changing that file). Project environments and their bytecode cache live in Docker volumes, so repeated tasks neither reinstall packages nor recompile them. The backend tests run serially: they share one test mock whose `/_control` state is global, so parallel pytest workers would each need their own mock process and databases.
+
 ## Development harness
 
 AI agents follow [AGENTS.md](AGENTS.md) (loaded by Claude Code through [CLAUDE.md](CLAUDE.md)) and the path-scoped rules in [`.claude/rules/`](.claude/rules/). Work is researched and planned with the APGE researcher and planner, implemented directly, and verified by an independent evaluator (per story, and per task where the risk is high), using [`.claude/skills/`](.claude/skills/) and [`.claude/agents/`](.claude/agents/); plans and evaluator reports stay local under `.apge/` (gitignored) and are summarized in each PR. Details: [docs/development-workflow.md](docs/development-workflow.md).

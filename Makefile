@@ -1,4 +1,6 @@
 MSG ?= describe the change
+# Optional pytest arguments for `make test`, e.g. PYTEST_ARGS='tests/test_auth.py -x'.
+export PYTEST_ARGS
 
 TASKS := help up down reset logs shell migrate makemigration check-migrations \
 	check contract-unchanged format format-check lint typecheck lint-imports \

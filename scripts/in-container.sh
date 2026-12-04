@@ -10,8 +10,6 @@ BACKEND=src/backend
 MOCK=src/provider_mock
 MOCK_PORT=4010
 
-command -v uv >/dev/null || pip install -q uv==0.12.7
-
 ready() { [[ -f "$1/pyproject.toml" ]]; }
 skip() { echo "$1 is not bootstrapped yet (no pyproject.toml); skipping $task."; }
 
@@ -88,7 +86,9 @@ run_task() {
         trap 'stop_test_mock; trap - RETURN' RETURN
         export PROVIDER_TEST_BASE_URL="http://localhost:$MOCK_PORT"
       fi
-      uvp "$BACKEND" pytest "$BACKEND"
+      # PYTEST_ARGS is split into words on purpose; paths are relative to src/backend.
+      # shellcheck disable=SC2086
+      (cd "$BACKEND" && UV_PROJECT_ENVIRONMENT=/venvs/backend uv run pytest ${PYTEST_ARGS:-})
       ;;
     test-mock)
       if ready "$MOCK"; then uvp "$MOCK" pytest "$MOCK"; else skip "$MOCK"; fi
