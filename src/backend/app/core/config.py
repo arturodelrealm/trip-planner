@@ -1,5 +1,4 @@
 from enum import StrEnum
-from pathlib import Path
 from typing import Self
 
 from fastapi import Request
@@ -11,12 +10,6 @@ class TravelProviderKind(StrEnum):
     """Travel provider implementations; `app.provider` builds the one selected here."""
 
     HTTP = "http"
-
-
-class DocumentFormat(StrEnum):
-    """Trip document formats; `app.documents` builds the renderer selected here."""
-
-    HTML = "html"
 
 
 class Settings(BaseSettings):
@@ -44,9 +37,6 @@ class Settings(BaseSettings):
     booking_max_checks: int = Field(default=8, ge=1)
     booking_poll_base_seconds: float = Field(default=5, gt=0)
     booking_poll_max_seconds: float = Field(default=300, gt=0)
-    document_format: DocumentFormat = DocumentFormat.HTML
-    # Shared by the API (downloads) and the worker (generation).
-    document_storage_dir: Path = Path("/data/documents")
 
     @model_validator(mode="after")
     def _handler_timeout_within_lease(self) -> Self:
